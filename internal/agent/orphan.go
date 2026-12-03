@@ -193,24 +193,21 @@ func sweepOrphans(
 		if serverProject == nil {
 			continue
 		}
-		switch serverProject.Status.Phase {
-		case v1.ProjectPhaseScheduled, v1.ProjectPhaseRunning:
+		if serverProject.Status.Phase == v1.ProjectPhaseRunning {
 			release, ok := claimOrphanCleanup(busy, project)
 			if !ok {
 				continue
 			}
-			if err := runtime.ReconcileProject(ctx, serverProject); err != nil {
-				release()
-				log.Error("Failed to recover project whose ownership returned", zap.Error(err))
-				continue
-			}
-			updateProxyRoutes(ctx, runtime, routes, serverProject, log)
+			restartReturnedProject(ctx, runtime, routes, serverProject, log)
 			release()
-			log.Info("Recovered project after ownership returned to this node")
-		default:
-			// Failed, Pending, Terminating, and Terminated projects must not be
-			// started implicitly. Their ownership is still known, so cancel only
-			// the orphan cleanup state and let normal phase handling decide.
+		} else {
+			// Every other phase is left to the reconcile that follows in this
+			// tick. A Scheduled Project in particular is a new assignment — a
+			// fail-back, a backfill, a Tier-2 move — whose containers here
+			// were from an earlier one and are gone or not its own. Building
+			// it is reconcileOne's job, which resolves Secret references and
+			// restores Managed volume data first; ReconcileProject alone does
+			// neither, and would start it on empty secrets and stale data.
 			log.Info("Cancelled orphan cleanup after ownership returned",
 				zap.String("phase", string(serverProject.Status.Phase)))
 		}
@@ -253,6 +250,42 @@ func sweepOrphans(
 		log.Info("Removed orphaned project after continuously confirmed ownership loss",
 			zap.Duration("gracePeriod", orphanGracePeriod))
 	}
+}
+
+// restartReturnedProject undoes the orphan stop of a Running Project whose
+// ownership came back without a new assignment — the server's listing left it
+// out for a while, and it never went anywhere else.
+//
+// Only that case is handled here: every service container must still exist
+// and belong to the Project's current assignment (UID and generation), so
+// starting them again restores exactly what was stopped, with the environment
+// it was created with. Nothing is created. Anything else — a container
+// missing, or one left by another assignment — is left to the health check,
+// whose recovery resolves Secret references before it builds anything.
+func restartReturnedProject(ctx context.Context, runtime docker.Runtime, routes RouteUpdater, project *v1.Project, log *zap.Logger) {
+	states, err := runtime.InspectProject(ctx, project)
+	if err != nil {
+		log.Warn("Could not inspect project whose ownership returned; leaving it to the health check", zap.Error(err))
+		return
+	}
+	if len(states) != len(project.Spec.Services) {
+		log.Info("Project whose ownership returned is missing containers; leaving it to the health check",
+			zap.Int("found", len(states)), zap.Int("expected", len(project.Spec.Services)))
+		return
+	}
+	for _, s := range states {
+		if s.NotOwned != nil {
+			log.Info("Project whose ownership returned has a container from another assignment; leaving it to the health check",
+				zap.String("service", s.ServiceName), zap.Error(s.NotOwned))
+			return
+		}
+	}
+	if err := runtime.StartProject(ctx, project); err != nil {
+		log.Error("Failed to restart project whose ownership returned; leaving it to the health check", zap.Error(err))
+		return
+	}
+	updateProxyRoutes(ctx, runtime, routes, project, log)
+	log.Info("Restarted project after ownership returned to this node")
 }
 
 // projectIdentity builds the Docker ownership identity for a Project, mirroring
