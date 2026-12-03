@@ -1718,6 +1718,14 @@ func (s *Store) changeSpec(ctx context.Context, name string, change func(current
 	status.FailedNodes = nil
 	status.Conditions = v1.RemoveConditions(status.Conditions,
 		v1.ConditionTypeRescheduleExhausted, v1.ConditionTypeRescheduleBlocked)
+	// A Failed Project is also asked to be tried again where it is. The
+	// phase is not changed here: whether its Node still has room for it is
+	// the failed-project-rescheduler's to judge, since a Failed Project does
+	// not count against its Node and something else may have taken the room.
+	if status.Phase == v1.ProjectPhaseFailed {
+		requested := now
+		status.EnsureRecovery().RetryRequestedAt = &requested
+	}
 
 	revision := current.ObjectMeta.SpecRevision
 	if specChanged {

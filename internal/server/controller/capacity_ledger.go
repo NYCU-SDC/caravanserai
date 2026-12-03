@@ -20,8 +20,9 @@ type CapacityProjectStore interface {
 
 // ledgerPhases are the phases whose Projects hold resources on their Node.
 // Terminating counts because its containers are not yet removed. Failed does
-// not: its containers are stopped and it is never restarted in place, so
-// counting it would pin capacity until someone deletes the Project.
+// not: counting it would pin capacity until someone deletes the Project. A
+// Failed Project applied again is tried in place only after the
+// failed-project-rescheduler has checked its Node still has room for it.
 var ledgerPhases = []v1.ProjectPhase{
 	v1.ProjectPhaseScheduled,
 	v1.ProjectPhaseRunning,

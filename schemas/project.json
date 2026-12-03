@@ -516,6 +516,11 @@
           "$ref": "#/$defs/StopRequest",
           "description": "StopRequest is Tier-2 recovery asking the Agent holding one assignment\nof a Failed Project to stop it, so the Project can be moved. The server\nwrites it only after it has found another Node the Project fits on and\nwhile the Project still has a move left; the Agent stops a Failed\nProject only when this names its current assignment. A request for an\nearlier assignment means nothing."
         },
+        "retryRequestedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "RetryRequestedAt is when a Failed Project was applied again. Applying\na Failed Project is how an operator says the cause is fixed, so the\nfailed-project-rescheduler first tries it again where it is: back to\nScheduled on the same Node and assignment, keeping its containers and\nEphemeral data. Only if that Node cannot take it does Tier-2 recovery\nhandle it as before. A request older than the Project's current\nfailure is not one: it was answered before the Project failed again.\nServer-written."
+        },
         "cleanupObligations": {
           "items": {
             "$ref": "#/$defs/CleanupObligation"

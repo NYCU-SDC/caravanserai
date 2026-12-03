@@ -52,7 +52,10 @@ type ProjectSnapshot struct {
 	// WorkloadStopped reports whether the Agent of the current assignment
 	// has confirmed the Project stopped.
 	WorkloadStopped bool
-	Conditions      []ConditionSnapshot
+	// RetryRequestedAt is when the Project was last applied again while
+	// Failed, or nil.
+	RetryRequestedAt *time.Time
+	Conditions       []ConditionSnapshot
 }
 
 // ConditionSnapshot is the minimal view of a Condition needed by this

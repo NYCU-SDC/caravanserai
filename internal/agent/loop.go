@@ -441,9 +441,17 @@ func reconcileProjects(ctx context.Context, client *Client, runtime docker.Runti
 	// deleted, or reassigned under a new generation. Reaching this line at all
 	// means the server answered, so an empty set means "nothing is ours", not
 	// "we could not tell".
+	//
+	// A Failed Project's state goes too. Its incident is over: nothing here
+	// recovers a Failed Project, and if it is applied again the server puts
+	// it back to Scheduled on the same assignment, where it must get a fresh
+	// round of restarts rather than the spent budget that failed it.
 	if recovery != nil {
 		owned := make(map[recoveryKey]struct{}, len(assignedProjects))
 		for _, p := range assignedProjects {
+			if p.Status.Phase == v1.ProjectPhaseFailed {
+				continue
+			}
 			owned[keyForProject(p)] = struct{}{}
 		}
 		recovery.retain(owned)

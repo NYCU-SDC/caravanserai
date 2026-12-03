@@ -825,6 +825,16 @@ type ProjectRecoveryStatus struct {
 	// earlier assignment means nothing.
 	StopRequest *StopRequest `json:"stopRequest,omitempty" yaml:"stopRequest,omitempty"`
 
+	// RetryRequestedAt is when a Failed Project was applied again. Applying
+	// a Failed Project is how an operator says the cause is fixed, so the
+	// failed-project-rescheduler first tries it again where it is: back to
+	// Scheduled on the same Node and assignment, keeping its containers and
+	// Ephemeral data. Only if that Node cannot take it does Tier-2 recovery
+	// handle it as before. A request older than the Project's current
+	// failure is not one: it was answered before the Project failed again.
+	// Server-written.
+	RetryRequestedAt *time.Time `json:"retryRequestedAt,omitempty" yaml:"retryRequestedAt,omitempty"`
+
 	// CleanupObligations lists every assignment this Project has given up
 	// whose Node may still hold its runtime resources. An entry is appended in
 	// the same write that releases an assignment or moves the Project to
@@ -1185,6 +1195,7 @@ func (r *ProjectRecoveryStatus) DeepCopy() *ProjectRecoveryStatus {
 	out := *r
 	out.LastAttemptAt = copyTime(r.LastAttemptAt)
 	out.HealthySince = copyTime(r.HealthySince)
+	out.RetryRequestedAt = copyTime(r.RetryRequestedAt)
 	if r.WorkloadStopped != nil {
 		ws := *r.WorkloadStopped
 		out.WorkloadStopped = &ws

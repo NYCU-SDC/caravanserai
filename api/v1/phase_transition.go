@@ -64,6 +64,9 @@ var phaseTransitions = map[PhaseWriter]map[phaseTransition]bool{
 	},
 	WriterFailedRescheduler: {
 		{ProjectPhaseFailed, ProjectPhasePending}: true,
+		// A Failed Project applied again is tried again on its own Node and
+		// assignment first; see ProjectRecoveryStatus.RetryRequestedAt.
+		{ProjectPhaseFailed, ProjectPhaseScheduled}: true,
 	},
 	WriterOperatorTakeover: {
 		{ProjectPhaseScheduled, ProjectPhasePending}: true,

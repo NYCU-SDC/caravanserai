@@ -100,6 +100,17 @@ type FailedProjectStore interface {
 	// saying why. It writes nothing when the message has not changed.
 	SetRescheduleBlocked(ctx context.Context, p *ProjectSnapshot, message string) error
 
+	// RetryFailedProjectInPlace puts a Project still Failed on p's
+	// assignment back to Scheduled on that same assignment, with message as
+	// the reason shown, and drops its retry request. It does nothing when the
+	// Agent has been asked to stop that assignment or has reported it
+	// stopped.
+	RetryFailedProjectInPlace(ctx context.Context, p *ProjectSnapshot, message string) error
+
+	// ClearFailedProjectRetry drops the retry request of a Project still
+	// Failed on p's assignment.
+	ClearFailedProjectRetry(ctx context.Context, p *ProjectSnapshot) error
+
 	// ClearFailedNodes empties the Project's FailedNodes.
 	ClearFailedNodes(ctx context.Context, name string) error
 
@@ -211,6 +222,9 @@ func (c *FailedProjectReschedulerController) Reconcile(ctx context.Context, name
 // raises the alert when it has no moves left.
 func (c *FailedProjectReschedulerController) reconcileFailed(ctx context.Context, log *zap.Logger, p *ProjectSnapshot) (Result, error) {
 	phase, ok := phaseCondition(p)
+	if ok && p.NodeRef != "" && retryRequested(p, phase) {
+		return c.retryInPlace(ctx, log, p, phase)
+	}
 	if !ok || !rescheduleReasons[phase.Reason] {
 		log.Debug("Failed for a reason that a new Node does not fix, leaving it",
 			zap.String("reason", phase.Reason))
@@ -289,6 +303,91 @@ func (c *FailedProjectReschedulerController) reconcileFailed(ctx context.Context
 		return Result{}, err
 	}
 	return Result{}, nil
+}
+
+// retryRequested reports whether the Project was applied again since it last
+// failed. A request from before then was for an earlier failure.
+func retryRequested(p *ProjectSnapshot, phase ConditionSnapshot) bool {
+	return p.RetryRequestedAt != nil && !p.RetryRequestedAt.Before(phase.LastTransitionTime)
+}
+
+// retryInPlace answers a Failed Project applied again. Applying it is how an
+// operator says the cause is fixed — a corrected spec, a Secret created, a
+// dependency back — and most causes are not the Node's, so it is tried again
+// where it is first: Scheduled on the same assignment, so the Agent keeps its
+// containers and Ephemeral data and gives it a fresh round of Tier-1
+// restarts. If it fails there again, Tier-2 moves it as usual, with the moves
+// the apply gave back.
+//
+// It is not tried in place when:
+//   - its Agent has been asked to stop it, or has: the move goes on;
+//   - its Node cannot take it back — not Ready, cordoned, under pressure, or
+//     full, since a Failed Project does not count against its Node and the
+//     room may have gone. A reason Tier-2 handles is then moved as before;
+//     any other is left Failed with RescheduleBlocked saying why.
+//
+// Either way the request is answered once.
+func (c *FailedProjectReschedulerController) retryInPlace(ctx context.Context, log *zap.Logger, p *ProjectSnapshot, phase ConditionSnapshot) (Result, error) {
+	if p.StopRequested || p.WorkloadStopped {
+		log.Info("Failed project applied again while being moved; the move goes on", zap.String("node", p.NodeRef))
+		if err := c.clearRetry(ctx, p); err != nil {
+			return Result{}, err
+		}
+		return Result{Requeue: true}, nil
+	}
+
+	ready, err := c.nodes.ListReadyNodes(ctx)
+	if err != nil {
+		return Result{}, err
+	}
+	var own []ReadyNode
+	for _, n := range ready {
+		if n.Name == p.NodeRef {
+			own = append(own, n)
+		}
+	}
+	fits, rejected, err := filterNodes(ctx, c.ledger, own, p.Size, nil)
+	if err != nil {
+		return Result{}, err
+	}
+	if len(fits) == 0 {
+		why := "it is not Ready or is cordoned"
+		if len(rejected) > 0 {
+			why = strings.Join(rejected, "; ")
+		}
+		log.Info("Failed project applied again, but its node cannot take it back",
+			zap.String("node", p.NodeRef), zap.String("why", why))
+		if err := c.clearRetry(ctx, p); err != nil {
+			return Result{}, err
+		}
+		if rescheduleReasons[phase.Reason] {
+			// Tier-2 takes it from here, as if it had not been tried.
+			return Result{Requeue: true}, nil
+		}
+		message := fmt.Sprintf("Applied again, but node %q cannot take it back (%s); it stays Failed (%s) until applied again",
+			p.NodeRef, why, phase.Reason)
+		if err := c.projects.SetRescheduleBlocked(ctx, p, message); err != nil && !errors.Is(err, store.ErrNotFound) {
+			return Result{}, err
+		}
+		return Result{}, nil
+	}
+
+	log.Info("Failed project applied again; trying it again on its node",
+		zap.String("node", p.NodeRef), zap.String("reason", phase.Reason))
+	message := fmt.Sprintf("Applied again after failing on node %q (%s); trying it again there", p.NodeRef, phase.Reason)
+	if err := c.projects.RetryFailedProjectInPlace(ctx, p, message); err != nil &&
+		!errors.Is(err, store.ErrNotFound) && !errors.Is(err, store.ErrStaleAssignment) {
+		return Result{}, err
+	}
+	return Result{}, nil
+}
+
+func (c *FailedProjectReschedulerController) clearRetry(ctx context.Context, p *ProjectSnapshot) error {
+	if err := c.projects.ClearFailedProjectRetry(ctx, p); err != nil &&
+		!errors.Is(err, store.ErrNotFound) && !errors.Is(err, store.ErrStaleAssignment) {
+		return err
+	}
+	return nil
 }
 
 // move releases a Failed Project whose Agent has reported it stopped.
