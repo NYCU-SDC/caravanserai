@@ -31,7 +31,8 @@ func TestPhaseTransitionPolicy(t *testing.T) {
 		"Rescheduler: Scheduled -> Pending": true,
 		"Rescheduler: Running -> Pending":   true,
 
-		"FailedRescheduler: Failed -> Pending": true,
+		"FailedRescheduler: Failed -> Pending":   true,
+		"FailedRescheduler: Failed -> Scheduled": true,
 
 		"OperatorTakeover: Scheduled -> Pending": true,
 		"OperatorTakeover: Running -> Pending":   true,

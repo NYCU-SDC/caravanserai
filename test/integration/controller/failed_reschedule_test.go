@@ -426,6 +426,50 @@ func TestApplyingAgainResetsRetryBudget(t *testing.T) {
 	}
 	assert.ElementsMatch(t, []v1.ConditionType{v1.ConditionTypePhase, v1.ConditionTypeSpecApplied}, types,
 		"the exhausted marker is dropped, and the new revision is marked not yet applied")
-	assert.Equal(t, v1.ProjectPhaseFailed, after.Status.Phase)
+	assert.Equal(t, v1.ProjectPhaseFailed, after.Status.Phase, "the phase is the rescheduler's to change")
 	assert.Equal(t, "node-c", after.Status.NodeRef)
+	require.NotNil(t, after.Status.Recovery)
+	assert.NotNil(t, after.Status.Recovery.RetryRequestedAt, "a retry in place is asked for")
+}
+
+// TestFailedProjectAppliedAgainIsRetriedInPlace validates #5 of the Hangar
+// scheduler test: a Project Failed for a reason Tier-2 does not handle used
+// to stay Failed whatever was done to it. Applied again, it goes back to
+// Scheduled on the Node and assignment it failed on, so the Agent keeps its
+// containers and tries it again there.
+func TestFailedProjectAppliedAgainIsRetriedInPlace(t *testing.T) {
+	s := controllerhelper.NewSuite(t, shared.pool, shared.databaseURL, shared.logger)
+	s.TruncateAll(t)
+	ctx := context.Background()
+
+	createLedgerNode(t, s, "retry-node-a", "", controllerhelper.RoomyAllocatable(), false)
+	createLedgerNode(t, s, "retry-node-b", "", controllerhelper.RoomyAllocatable(), false)
+	createFailedProject(t, s, "retry-project", "ContainerUnhealthy", "retry-node-a", time.Hour)
+	s.Start(t)
+
+	// Nothing acts on it before it is applied again.
+	assert.Never(t, func() bool {
+		p, err := s.Store.GetProject(ctx, "retry-project")
+		return err != nil || p.Status.Phase != v1.ProjectPhaseFailed
+	}, time.Second, 200*time.Millisecond)
+
+	p, err := s.Store.GetProject(ctx, "retry-project")
+	require.NoError(t, err)
+	require.NoError(t, s.Store.UpdateProjectSpec(ctx, p))
+
+	controllerhelper.WaitForCondition(t, 20*time.Second, 200*time.Millisecond, "retried in place", func() bool {
+		p, err := s.Store.GetProject(ctx, "retry-project")
+		return err == nil && p.Status.Phase == v1.ProjectPhaseScheduled
+	})
+	p, err = s.Store.GetProject(ctx, "retry-project")
+	require.NoError(t, err)
+	assert.Equal(t, "retry-node-a", p.Status.NodeRef, "the same node")
+	assert.Equal(t, int64(failedGeneration), p.Status.AssignmentGeneration, "the same assignment")
+	assert.Nil(t, p.Status.Recovery.RetryRequestedAt, "the request is answered")
+	assert.Empty(t, obligationsOf(p), "nothing was released")
+	for _, c := range p.Status.Conditions {
+		if c.Type == v1.ConditionTypePhase {
+			assert.Equal(t, "RetryRequested", c.Reason)
+		}
+	}
 }

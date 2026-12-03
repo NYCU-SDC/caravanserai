@@ -25,6 +25,10 @@ type fakeFailedProjectStore struct {
 	blocked   []string
 	cleared   []string
 	exhausted []string
+	retries   []moveCall
+	// retryCleared are the Projects whose retry request was dropped
+	// without a retry.
+	retryCleared []string
 
 	// placed are the Projects each Node holds, for the capacity ledger.
 	placed map[string][]*ProjectSnapshot
@@ -95,6 +99,31 @@ func (f *fakeFailedProjectStore) SetRescheduleBlocked(_ context.Context, p *Proj
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.blocked = append(f.blocked, message)
+	return nil
+}
+
+func (f *fakeFailedProjectStore) RetryFailedProjectInPlace(_ context.Context, p *ProjectSnapshot, message string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	stored, ok := f.projects[p.Name]
+	if !ok {
+		return store.ErrNotFound
+	}
+	f.retries = append(f.retries, moveCall{p.Name, p.NodeRef, message})
+	stored.Phase = v1.ProjectPhaseScheduled
+	stored.RetryRequestedAt = nil
+	return nil
+}
+
+func (f *fakeFailedProjectStore) ClearFailedProjectRetry(_ context.Context, p *ProjectSnapshot) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	stored, ok := f.projects[p.Name]
+	if !ok {
+		return store.ErrNotFound
+	}
+	f.retryCleared = append(f.retryCleared, p.Name)
+	stored.RetryRequestedAt = nil
 	return nil
 }
 
@@ -445,4 +474,121 @@ func TestFailedProjectRescheduler_StopsWhenAnotherNodeFits(t *testing.T) {
 
 	require.Len(t, st.stops, 1)
 	assert.Empty(t, st.blocked)
+}
+
+// reappliedProject is failedProject applied again at t0 + after.
+func reappliedProject(reason, node string, after time.Duration) *ProjectSnapshot {
+	p := failedProject(reason, node)
+	at := t0.Add(after)
+	p.RetryRequestedAt = &at
+	return p
+}
+
+// Applied again, a Failed Project is tried on its own Node first, whatever
+// it failed of: a cause the operator fixed is seldom the Node's.
+func TestFailedProjectRescheduler_RetriesInPlaceWhenAppliedAgain(t *testing.T) {
+	for _, reason := range []string{"LocalRestartExhausted", "ContainerUnhealthy", "SecretNotFound"} {
+		t.Run(reason, func(t *testing.T) {
+			st := newFakeFailedProjectStore(reappliedProject(reason, "node-a", time.Minute))
+
+			reconcileAt(t, st, time.Hour)
+
+			require.Len(t, st.retries, 1)
+			assert.Equal(t, "node-a", st.retries[0].FromNode)
+			assert.Contains(t, st.retries[0].Message, reason)
+			assert.Empty(t, st.stops, "nothing is stopped: it is not being moved")
+			assert.Empty(t, st.moves)
+			assert.Empty(t, st.blocked)
+		})
+	}
+}
+
+// A request from before the current failure was answered already; only the
+// usual Tier-2 handling applies.
+func TestFailedProjectRescheduler_StaleRetryRequestIsIgnored(t *testing.T) {
+	st := newFakeFailedProjectStore(reappliedProject("LocalRestartExhausted", "node-a", -time.Minute))
+
+	reconcileAt(t, st, time.Hour)
+
+	assert.Empty(t, st.retries)
+	assert.Len(t, st.stops, 1)
+}
+
+// Applied again while the Agent has been asked to stop it, or has: the move
+// goes on, and the request is dropped.
+func TestFailedProjectRescheduler_RetryDoesNotUndoAMoveUnderWay(t *testing.T) {
+	for name, stopped := range map[string]bool{"stop requested": false, "workload stopped": true} {
+		t.Run(name, func(t *testing.T) {
+			p := reappliedProject("LocalRestartExhausted", "node-a", time.Minute)
+			p.StopRequested = true
+			p.WorkloadStopped = stopped
+			st := newFakeFailedProjectStore(p)
+
+			reconcileAt(t, st, time.Hour)
+
+			assert.Empty(t, st.retries)
+			assert.Equal(t, []string{"app"}, st.retryCleared)
+
+			reconcileAt(t, st, time.Hour)
+			if stopped {
+				assert.Len(t, st.moves, 1, "the stopped Project is moved")
+			} else {
+				assert.Empty(t, st.moves, "still waiting for the Agent")
+			}
+			assert.Empty(t, st.retries)
+		})
+	}
+}
+
+// Its Node has no room left for it: a Failed Project does not count against
+// its Node, so something else may have taken the room.
+func TestFailedProjectRescheduler_RetryNeedsRoomOnItsNode(t *testing.T) {
+	small := v1.ResourceList{"cpu": "1", "memory": "2Gi"}
+	nodes := func() SchedulerNodeStore {
+		return newFakeSchedulerNodeStoreOf(
+			ReadyNode{Name: "node-a", Allocatable: small},
+			ReadyNode{Name: "node-b", Allocatable: v1.ResourceList{"cpu": "8", "memory": "16Gi"}},
+		)
+	}
+	full := map[string][]*ProjectSnapshot{"node-a": {{Name: "other", Size: v1.ProjectSizeSmall}}}
+
+	t.Run("a reason Tier-2 handles is moved as before", func(t *testing.T) {
+		p := reappliedProject("LocalRestartExhausted", "node-a", time.Minute)
+		p.Size = v1.ProjectSizeMedium
+		st := newFakeFailedProjectStore(p)
+		st.placed = full
+
+		res := reconcileOn(t, st, nodes(), time.Hour)
+		assert.True(t, res.Requeue)
+		assert.Empty(t, st.retries)
+		assert.Equal(t, []string{"app"}, st.retryCleared)
+
+		reconcileOn(t, st, nodes(), time.Hour)
+		require.Len(t, st.stops, 1, "Tier-2 asks for the stop to move it to node-b")
+	})
+
+	t.Run("any other reason stays Failed and says why", func(t *testing.T) {
+		p := reappliedProject("ContainerUnhealthy", "node-a", time.Minute)
+		p.Size = v1.ProjectSizeMedium
+		st := newFakeFailedProjectStore(p)
+		st.placed = full
+
+		reconcileOn(t, st, nodes(), time.Hour)
+
+		assert.Empty(t, st.retries)
+		assert.Empty(t, st.stops)
+		require.Len(t, st.blocked, 1)
+		assert.Contains(t, st.blocked[0], `node "node-a" cannot take it back`)
+		assert.Contains(t, st.blocked[0], "lacks cpu")
+	})
+
+	t.Run("its node is not ready", func(t *testing.T) {
+		st := newFakeFailedProjectStore(reappliedProject("ContainerUnhealthy", "node-a", time.Minute))
+
+		reconcileOn(t, st, newFakeSchedulerNodeStore("node-b"), time.Hour)
+
+		assert.Empty(t, st.retries)
+		require.Len(t, st.blocked, 1)
+		assert.Contains(t, st.blocked[0], "not Ready or is cordoned")
+	})
 }

@@ -196,3 +196,34 @@ func TestReconcileProjectsWithoutBackupSupport(t *testing.T) {
 	require.Len(t, *updates, 1)
 	assert.Equal(t, v1.ProjectPhaseFailed, (*updates)[0].Phase)
 }
+
+// A Failed Project's restart budget is dropped: its incident is over, and if
+// it is applied again the server puts it back to Scheduled on the same
+// assignment, where it must get a fresh round of restarts rather than the
+// spent budget that failed it.
+func TestReconcileProjectsDropsRecoveryStateOfFailedProjects(t *testing.T) {
+	failed := runningProject("blog")
+	failed.Status.Phase = v1.ProjectPhaseFailed
+	// Pending is listed but not health-checked, so nothing else touches its
+	// state in this tick.
+	kept := runningProject("shop")
+	kept.Status.Phase = v1.ProjectPhasePending
+	client, _ := newReconcileServer(t, []v1.Project{failed, kept})
+
+	tr, _ := newTestTracker()
+	failedKey, keptKey := keyForProject(&failed), keyForProject(&kept)
+	for i := 0; i < maxRecoveryAttempts; i++ {
+		tr.next(failedKey)
+	}
+	tr.next(keptKey)
+
+	rt := &mockRuntime{
+		inspectFn: func(context.Context, *v1.Project) ([]docker.ContainerState, error) {
+			return []docker.ContainerState{{ServiceName: "web", Status: "running"}}, nil
+		},
+	}
+	reconcileProjects(context.Background(), client, rt, nil, nil, nil, nil, tr, nil, zap.NewNop())
+
+	assert.Equal(t, 0, tr.attempts(failedKey), "the Failed Project starts over if it is tried again")
+	assert.Equal(t, 1, tr.attempts(keptKey), "a Project that is not Failed keeps its state")
+}

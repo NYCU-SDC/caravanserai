@@ -475,8 +475,17 @@ func snapshotOf(p *v1.Project) *controller.ProjectSnapshot {
 		ExcludedNodes:        slices.Concat(p.Status.FailedNodes, p.Status.Recovery.NodesOwingCleanup()),
 		StopRequested:        p.Status.Recovery.StopRequestedFor(assignment),
 		WorkloadStopped:      p.Status.Recovery.WorkloadStoppedFor(assignment),
+		RetryRequestedAt:     retryRequestedAt(p.Status.Recovery),
 		Conditions:           conditions,
 	}
+}
+
+func retryRequestedAt(r *v1.ProjectRecoveryStatus) *time.Time {
+	if r == nil || r.RetryRequestedAt == nil {
+		return nil
+	}
+	at := *r.RetryRequestedAt
+	return &at
 }
 
 // GetProjectSnapshot satisfies controller.FailedProjectStore.
@@ -552,6 +561,8 @@ func (a *ProjectStoreAdapter) MoveFailedProject(ctx context.Context, p *controll
 		}
 		// The request was for the assignment just released; it is answered.
 		status.Recovery.StopRequest = nil
+		// So is a retry asked for while it was being moved.
+		status.Recovery.RetryRequestedAt = nil
 		status.Conditions = v1.RemoveConditions(status.Conditions,
 			v1.ConditionTypeNotReadyAt, v1.ConditionTypeTerminatingAt, v1.ConditionTypeTakeoverRequired,
 			v1.ConditionTypeRescheduleBlocked)
@@ -591,6 +602,57 @@ func (a *ProjectStoreAdapter) RequestFailedProjectStop(ctx context.Context, p *c
 			RequestedAt: now,
 			Reason:      message,
 		}
+		return nil
+	})
+}
+
+// RetryFailedProjectInPlace satisfies controller.FailedProjectStore. It puts
+// a Failed Project back to Scheduled on the assignment it failed on, for a
+// Project still Failed on exactly p's assignment that its Agent has neither
+// been asked to stop nor reported stopped: a stopped generation is latched on
+// its Agent and would never start again.
+//
+// The assignment is kept — same Node, same generation — so the Agent adopts
+// the containers it already has, and Ephemeral data is kept with them.
+// FailedNodes is not touched; applying the Project emptied it already.
+func (a *ProjectStoreAdapter) RetryFailedProjectInPlace(ctx context.Context, p *controller.ProjectSnapshot, message string) error {
+	now := time.Now().UTC()
+	assignment := v1.AssignmentIdentity{ProjectUID: p.UID, NodeName: p.NodeRef, AssignmentGeneration: p.AssignmentGeneration}
+	return a.s.UpdateProjectStatusForUID(ctx, p.Name, p.UID, func(status *v1.ProjectStatus) error {
+		if !v1.PhaseTransitionAllowed(v1.WriterFailedRescheduler, status.Phase, v1.ProjectPhaseScheduled) ||
+			status.NodeRef != p.NodeRef || status.AssignmentGeneration != p.AssignmentGeneration {
+			return nil
+		}
+		if status.Recovery.StopRequestedFor(assignment) || status.Recovery.WorkloadStoppedFor(assignment) {
+			return nil
+		}
+		status.Phase = v1.ProjectPhaseScheduled
+		if status.Recovery != nil {
+			status.Recovery.RetryRequestedAt = nil
+		}
+		status.Conditions = v1.RemoveConditions(status.Conditions,
+			v1.ConditionTypeRescheduleBlocked, v1.ConditionTypeRescheduleExhausted)
+		status.Conditions = v1.UpsertCondition(status.Conditions, v1.Condition{
+			Type:               v1.ConditionTypePhase,
+			Status:             v1.ConditionTrue,
+			Reason:             "RetryRequested",
+			Message:            message,
+			LastTransitionTime: now,
+		}, true)
+		return nil
+	})
+}
+
+// ClearFailedProjectRetry satisfies controller.FailedProjectStore. It drops
+// the retry request of a Project still Failed on p's assignment.
+func (a *ProjectStoreAdapter) ClearFailedProjectRetry(ctx context.Context, p *controller.ProjectSnapshot) error {
+	return a.s.UpdateProjectStatusForUID(ctx, p.Name, p.UID, func(status *v1.ProjectStatus) error {
+		if status.Phase != v1.ProjectPhaseFailed ||
+			status.NodeRef != p.NodeRef || status.AssignmentGeneration != p.AssignmentGeneration ||
+			status.Recovery == nil {
+			return nil
+		}
+		status.Recovery.RetryRequestedAt = nil
 		return nil
 	})
 }
