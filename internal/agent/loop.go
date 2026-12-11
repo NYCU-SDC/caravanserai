@@ -559,6 +559,22 @@ func reconcileOne(ctx context.Context, client *Client, runtime docker.Runtime, r
 		return
 	}
 
+	// ── Re-read and fence ─────────────────────────────────────────────────
+	//
+	// From here on Docker and the volume directories are changed. The Project
+	// in hand came from this tick's ownership poll, and between that poll and
+	// here runCleanupTasks may have settled a cleanup obligation for this very
+	// assignment: the server took it back, the obligation found no containers
+	// (none had been created yet) and was reported resolved. Creating them now
+	// from the old copy would leave containers that no obligation will ever
+	// remove. Reading again after the cleanup pass closes that window: a
+	// reassignment before this read is seen here, and one after it raises an
+	// obligation that the next tick's cleanup pass settles with the containers
+	// already present. Recovery re-reads for the same reason (recoverLocally).
+	if !stillAssigned(ctx, client, p, v1.ProjectPhaseScheduled, log) {
+		return
+	}
+
 	// Some containers are missing or not running — resolve secret references,
 	// then reconcile. The runtime only ever sees the resolved copy.
 	resolved, err := resolveSecrets(ctx, client, p)
@@ -1285,17 +1301,43 @@ func recoverLocally(
 		zap.Strings("services", names), zap.Int("attempt", attempt))
 }
 
-// checkRecoveryFence reports why current is no longer the assignment that was
-// observed unhealthy, or nil if it still is.
+// stillAssigned re-reads p and reports whether it is still the assignment
+// this node observed, in phase want. A Project that cannot be read counts as
+// not assigned: the server refuses a Node a Project it no longer holds (404),
+// and an unanswered question never authorises changing Docker. The caller
+// skips this tick and the next poll decides again.
+func stillAssigned(ctx context.Context, client *Client, p *v1.Project, want v1.ProjectPhase, log *zap.Logger) bool {
+	current, err := client.GetProject(ctx, p.Name)
+	if err != nil {
+		log.Info("Could not re-read the Project before changing its containers, skipping this tick",
+			zap.Error(err))
+		return false
+	}
+	if err := checkAssignmentFence(p, current, client.NodeName(), want); err != nil {
+		log.Info("The assignment changed since this tick's ownership poll, not changing its containers",
+			zap.Error(err))
+		return false
+	}
+	return true
+}
+
+// checkRecoveryFence reports why current is no longer the Running assignment
+// that was observed unhealthy, or nil if it still is.
+func checkRecoveryFence(observed, current *v1.Project, nodeName string) error {
+	return checkAssignmentFence(observed, current, nodeName, v1.ProjectPhaseRunning)
+}
+
+// checkAssignmentFence reports why current is no longer the assignment that
+// was observed, in phase want, or nil if it still is.
 //
 // All four conditions are needed. UID and generation identify the grant: a
 // delete-and-recreate changes the first, a reassignment away and back changes
 // the second while leaving nodeRef pointing here again. nodeRef catches a
 // reassignment the generation alone would also catch, but checking it against
 // this node's own name is what makes "ours" explicit rather than inferred.
-// Running catches Terminating, where recovering would resurrect containers the
-// control plane is tearing down.
-func checkRecoveryFence(observed, current *v1.Project, nodeName string) error {
+// The phase catches Terminating, where acting would resurrect containers the
+// control plane is tearing down: recovery wants Running, placement Scheduled.
+func checkAssignmentFence(observed, current *v1.Project, nodeName string, want v1.ProjectPhase) error {
 	switch {
 	case current.Namespace != observed.Namespace || current.Name != observed.Name:
 		return fmt.Errorf("project identity changed from %s/%s to %s/%s",
@@ -1308,8 +1350,8 @@ func checkRecoveryFence(observed, current *v1.Project, nodeName string) error {
 	case current.Status.NodeRef != nodeName:
 		return fmt.Errorf("project is assigned to node %q, not this node %q",
 			current.Status.NodeRef, nodeName)
-	case current.Status.Phase != v1.ProjectPhaseRunning:
-		return fmt.Errorf("project phase is %s, not Running", current.Status.Phase)
+	case current.Status.Phase != want:
+		return fmt.Errorf("project phase is %s, not %s", current.Status.Phase, want)
 	}
 	return nil
 }
