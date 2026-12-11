@@ -144,7 +144,12 @@ func TestBlockedPlacementConvergesOnceTheCauseIsCleared(t *testing.T) {
 
 	// The Project has never been assigned anywhere else, so with the stale
 	// bytes gone an empty start is now the correct answer.
+	// The server's copy says so too: placement re-reads the Project and refuses
+	// one whose generation no longer matches the copy it was handed.
 	fresh.Status.AssignmentGeneration = 1 // as if this were its first placement
+	gs.mu.Lock()
+	gs.current.Status.AssignmentGeneration = 1
+	gs.mu.Unlock()
 	reconcileOne(t.Context(), client, rt, &recordingRoutes{}, backups, fresh, zap.NewNop())
 
 	assert.Equal(t, 1, reconciles, "the next tick must place the Project without intervention")
