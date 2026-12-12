@@ -3,11 +3,13 @@ package project
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	v1 "NYCU-SDC/caravanserai/api/v1"
 	"NYCU-SDC/caravanserai/internal/server/auth"
@@ -38,7 +40,7 @@ type fenceFakeStore struct {
 	created          *v1.Project
 
 	// changedBeforeDelete, when set, replaces getProject at the moment
-	// FinalizeProject locks the row: a write that committed between the
+	// RequestProjectDeletion locks the row: a write that committed between the
 	// handler's read and its delete, such as the first assignment.
 	changedBeforeDelete *v1.Project
 	// lastApplied is the status the last UID-pinned write produced.
@@ -108,21 +110,38 @@ func (f *fenceFakeStore) CreateProject(_ context.Context, p *v1.Project) error {
 	return nil
 }
 
-// FinalizeProject mirrors the store: the predicate is evaluated on the row as
-// it is when locked, which is changedBeforeDelete if a test set one.
-func (f *fenceFakeStore) FinalizeProject(_ context.Context, name, uid string, blocker func(*v1.Project) string) error {
+// RequestProjectDeletion checks the state the store locks, including a first
+// assignment or replacement that committed after the handler's read.
+func (f *fenceFakeStore) RequestProjectDeletion(ctx context.Context, name, uid string, writer v1.PhaseWriter, at time.Time, condition func(*v1.Project) bool) (bool, error) {
 	if f.changedBeforeDelete != nil {
 		f.getProject, f.changedBeforeDelete = f.changedBeforeDelete, nil
 	}
-	current, _ := f.GetProject(context.Background(), name)
-	if current.ObjectMeta.UID != uid {
-		return store.ErrStaleAssignment
+	current, err := f.GetProject(ctx, name)
+	if err != nil {
+		return false, err
 	}
-	if reason := blocker(current); reason != "" {
-		return &store.FinalizationBlockedError{Name: name, Reason: reason}
+	if current.UID != uid {
+		return false, store.ErrStaleAssignment
 	}
-	f.deleteCalls++
-	return nil
+	if f.returnErr != nil {
+		return false, f.returnErr
+	}
+	if condition != nil && !condition(current) {
+		return false, nil
+	}
+	next := *current
+	deleted, err := v1.PrepareProjectDeletion(&next, writer, at)
+	if err != nil {
+		return false, fmt.Errorf("%w: %s", store.ErrConflictState, err)
+	}
+	if deleted {
+		f.deleteCalls++
+	} else if current.Status.Phase != next.Status.Phase {
+		f.uidStatusCalls++
+		f.lastUID = uid
+		f.lastApplied = next.Status
+	}
+	return deleted, nil
 }
 
 // The fence and the shape of the ID are both checked before the store is asked.

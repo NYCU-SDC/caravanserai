@@ -80,6 +80,7 @@ func NewSuite(t *testing.T, pool *pgxpool.Pool, databaseURL string, logger *zap.
 		controller.WithErrorBackoff(testErrorBackoff),
 	)
 
+	mgr.Add(controller.NewProjectGCController(logger, pgStore, bus, opts...))
 	mgr.Add(controller.NewNodeHealthController(logger, nodeAdapter, bus, opts...))
 	mgr.Add(controller.NewProjectSchedulerController(logger,
 		projectAdapter,

@@ -1,8 +1,8 @@
 package v1
 
-// PhaseWriter names a logical writer of a Project's phase. Each lifecycle
-// transition belongs to exactly one of them (ADR-0016): a phase change is legal
-// only when the writer asking for it is the one the transition belongs to.
+// PhaseWriter names a logical writer of a Project's phase. Each writer has an
+// explicit allowlist. API deletion and expiry GC share cleanup preconditions
+// while retaining distinct identities for the transition they request.
 type PhaseWriter string
 
 const (
@@ -10,6 +10,8 @@ const (
 	WriterAdmission PhaseWriter = "Admission"
 	// WriterDeleteAPI is the delete API moving a Project into Terminating.
 	WriterDeleteAPI PhaseWriter = "DeleteAPI"
+	// WriterGC expires a Project through the same cleanup lifecycle as DELETE.
+	WriterGC PhaseWriter = "GC"
 	// WriterScheduler commits a new assignment.
 	WriterScheduler PhaseWriter = "Scheduler"
 	// WriterRescheduler releases the assignment of a Project whose Node is
@@ -50,6 +52,12 @@ var phaseTransitions = map[PhaseWriter]map[phaseTransition]bool{
 	WriterDeleteAPI: {
 		// Pending reaches here only with assignment history; a never-assigned
 		// Pending Project is deleted directly instead.
+		{ProjectPhasePending, ProjectPhaseTerminating}:   true,
+		{ProjectPhaseScheduled, ProjectPhaseTerminating}: true,
+		{ProjectPhaseRunning, ProjectPhaseTerminating}:   true,
+		{ProjectPhaseFailed, ProjectPhaseTerminating}:    true,
+	},
+	WriterGC: {
 		{ProjectPhasePending, ProjectPhaseTerminating}:   true,
 		{ProjectPhaseScheduled, ProjectPhaseTerminating}: true,
 		{ProjectPhaseRunning, ProjectPhaseTerminating}:   true,

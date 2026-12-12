@@ -295,9 +295,15 @@ type ProjectStore interface {
 	UpdateProject(ctx context.Context, project *v1.Project) error
 
 	// DeleteProject removes a Project by name with no other check. Only the
-	// unaudited force delete uses it; every other delete goes through
-	// FinalizeProject. Returns ErrNotFound if it does not exist.
+	// explicit force-delete path uses it; normal deletion uses the guarded
+	// request below and final cleanup uses FinalizeProject.
 	DeleteProject(ctx context.Context, name string) error
+
+	// RequestProjectDeletion checks UID and condition after locking the row,
+	// then applies the shared normal-deletion policy. The condition must be
+	// read-only. A false condition or an already terminating Project is a
+	// no-op. The bool reports immediate deletion.
+	RequestProjectDeletion(ctx context.Context, name, uid string, writer v1.PhaseWriter, at time.Time, condition func(*v1.Project) bool) (bool, error)
 
 	// FinalizeProject deletes the Project record of lifetime uid, but only if
 	// blocker returns "" for the record as it is at the moment of deletion.

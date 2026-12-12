@@ -433,6 +433,9 @@ A Project with `spec.groupRef` receives Group ingress defaults, a hostname
 `expireAt` is omitted. Set labels `caravanserai.io/variant` (required for ingress)
 and `caravanserai.io/environment` (selects the TTL). Apply a manifest again to
 refresh expiry from server time or set `expireAt` explicitly to override it.
+The expiry GC checks every 30 seconds and follows the normal cleanup lifecycle.
+It also scans immediately on server startup, so previously stored Projects with
+an expired `expireAt` are collected then, including Projects without a Group.
 Membership and both identity labels cannot change after creation (422).
 Group changes affect future applies; they do not mutate stored Projects.
 Apply [`examples/projectgroup.yaml`](examples/projectgroup.yaml) followed by

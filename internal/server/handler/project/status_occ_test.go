@@ -236,8 +236,9 @@ func TestDeleteProjectMarksTerminatingPreservingOtherFields(t *testing.T) {
 	if s.applied.NodeRef != "node-b" {
 		t.Errorf("nodeRef = %q, want it preserved", s.applied.NodeRef)
 	}
-	if len(s.applied.Conditions) != 1 {
-		t.Errorf("conditions = %v, want them preserved untouched", s.applied.Conditions)
+
+	if len(s.applied.Conditions) != 1 || s.applied.Conditions[0].Reason != "DeletionRequested" {
+		t.Errorf("conditions = %v, want the deletion Phase condition", s.applied.Conditions)
 	}
 }
 
@@ -262,4 +263,21 @@ func TestPatchStatusRepeatedIdenticalReportIsAByteLevelNoOp(t *testing.T) {
 
 	require.Equal(t, string(first), string(second),
 		"an unchanged re-report changed the persisted bytes; the no-op guard cannot fire")
+}
+
+func (f *fakeProjectStore) RequestProjectDeletion(_ context.Context, name, uid string, writer v1.PhaseWriter, at time.Time, condition func(*v1.Project) bool) (bool, error) {
+	if f.updateErr != nil {
+		return false, f.updateErr
+	}
+	p := &v1.Project{ObjectMeta: v1.ObjectMeta{Name: name, UID: uid}, Status: f.status}
+	if condition != nil && !condition(p) {
+		return false, nil
+	}
+	deleted, err := v1.PrepareProjectDeletion(p, writer, at)
+	if err != nil {
+		return false, err
+	}
+	f.status, f.applied = p.Status, p.Status
+	f.mutations++
+	return deleted, nil
 }

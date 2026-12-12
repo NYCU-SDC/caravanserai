@@ -239,6 +239,45 @@ func TestGroupedProjectIngress(t *testing.T) {
 	}, 30*time.Second, 200*time.Millisecond, "normal termination must finalize the Project")
 	status, _ = proxyStatus()
 	assert.Equal(t, 502, status, "termination must remove the old ingress route")
+
+	// A short TTL is collected through the normal Agent teardown path. The
+	// periodic scan must work even though no event announces the deadline.
+	group.Spec.Lifecycle.TTLByEnvironment["snapshot"] = "20s"
+	output, err = apply("short-ttl-group", group, false)
+	require.NoError(t, err, output)
+	manifest.Name = "grouped-expiry"
+	manifest.Labels[v1.LabelVariant] = "pr-45"
+	output, err = apply("expiring-project", manifest, true)
+	require.NoError(t, err, output)
+	output, err = ctl("get", "project", manifest.Name, "-o", "json")
+	require.NoError(t, err, output)
+	var expiring v1.Project
+	require.NoError(t, json.Unmarshal([]byte(output), &expiring))
+	require.NotNil(t, expiring.Spec.ExpireAt)
+	assert.True(t, expiring.Spec.ExpireAt.After(time.Now()), "the workload should run before its TTL elapses")
+	status, body = proxyStatus()
+	require.Equal(t, 200, status, body)
+	require.Eventually(t, func() bool {
+		code, _, err := request("GET", "/api/v1/projects/"+manifest.Name, nil)
+		return err == nil && code == 404
+	}, 60*time.Second, 200*time.Millisecond, "expiry GC must finalize the Project after Agent cleanup")
+	status, _ = proxyStatus()
+	assert.Equal(t, 502, status, "expiry must remove the old route")
+	output, err = runDocker(nil, "-H", dindHost, "inspect", manifest.Name+"-web")
+	require.Error(t, err, "expired workload container still exists: %s", output)
+	output, err = apply("recreated-project", manifest, false)
+	require.NoError(t, err, output)
+	output, err = ctl("get", "project", manifest.Name, "-o", "json")
+	require.NoError(t, err, output)
+	var recreated v1.Project
+	require.NoError(t, json.Unmarshal([]byte(output), &recreated))
+	assert.NotEqual(t, expiring.UID, recreated.UID, "expiry must release the resource name and hostname")
+	output, err = ctl("delete", "project", manifest.Name)
+	require.NoError(t, err, output)
+	require.Eventually(t, func() bool {
+		code, _, err := request("GET", "/api/v1/projects/"+manifest.Name, nil)
+		return err == nil && code == 404
+	}, 30*time.Second, 200*time.Millisecond)
 	output, err = ctl("delete", "projectgroup", group.Name)
 	require.NoError(t, err, output)
 }
