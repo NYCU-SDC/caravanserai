@@ -406,6 +406,15 @@ The agent calls `POST /api/v1/nodes/{name}/join` with the join token as its bear
 | `POST` | `/api/v1/projects/{name}/recovery/takeover` | Override the release gate for a Node that will not report back (admin only; `caractl takeover`) |
 | `GET` | `/api/v1/projects/{name}/recovery/takeover-audit` | List recorded takeovers of the Project (admin only; `caractl takeover-audit`) |
 
+Ingress hostnames are reserved across Projects. Short hosts reserve
+`{host}.{project}.local`; hosts containing a dot reserve that hostname as-is.
+A hostname conflict returns `409`, and the whole Project write is rolled back.
+Spec updates replace reservations atomically; Terminating and Terminated
+Projects keep theirs until the resource row is deleted.
+
+Migration 010 creates an empty claim table. Existing Projects acquire claims
+when their spec is next written; no existing resources are backfilled.
+
 ### Overlay
 
 Requires cara-server to be configured with Headscale API credentials; otherwise these return a "not configured" error. Surfaced as `caractl overlay …`.

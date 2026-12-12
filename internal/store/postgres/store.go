@@ -441,7 +441,13 @@ func (s *Store) CreateProject(ctx context.Context, project *v1.Project) error {
 		return fmt.Errorf("postgres: marshal project annotations: %w", err)
 	}
 
-	_, err = s.pool.Exec(ctx, `
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("postgres: begin create project %q: %w", project.Name, err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	_, err = tx.Exec(ctx, `
 		INSERT INTO resources (kind, name, namespace, uid, phase, spec, status, labels, annotations, created_at, updated_at, resource_version, spec_revision)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 1, 1)`,
 		kindProject, project.Name, project.ObjectMeta.Namespace, project.ObjectMeta.UID, string(project.Status.Phase),
@@ -453,6 +459,12 @@ func (s *Store) CreateProject(ctx context.Context, project *v1.Project) error {
 			return store.ErrAlreadyExists
 		}
 		return fmt.Errorf("postgres: create project %q: %w", project.Name, err)
+	}
+	if err := replaceProjectHosts(ctx, tx, project); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("postgres: commit create project %q: %w", project.Name, err)
 	}
 	project.ObjectMeta.ResourceVersion = 1
 	project.ObjectMeta.SpecRevision = 1
@@ -642,21 +654,37 @@ func (s *Store) UpdateProject(ctx context.Context, project *v1.Project) error {
 		return fmt.Errorf("postgres: marshal annotations: %w", err)
 	}
 
-	err = s.pool.QueryRow(ctx, `
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("postgres: begin update project %q: %w", project.Name, err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var uid string
+	var version int64
+	err = tx.QueryRow(ctx, `
 		UPDATE resources
 		SET phase = $1, spec = $2, status = $3, labels = $4, annotations = $5, updated_at = $6,
 		    resource_version = resource_version + 1
 		WHERE kind = $7 AND namespace = $8 AND name = $9
-		RETURNING resource_version`,
+		RETURNING uid, resource_version`,
 		string(project.Status.Phase), spec, status, labels, annotations,
 		project.ObjectMeta.UpdatedAt, kindProject, project.ObjectMeta.Namespace, project.Name,
-	).Scan(&project.ObjectMeta.ResourceVersion)
+	).Scan(&uid, &version)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Errorf("%w: project %q", store.ErrNotFound, project.Name)
 		}
 		return fmt.Errorf("postgres: update project %q: %w", project.Name, err)
 	}
+	next := *project
+	next.ObjectMeta.UID = uid
+	if err := replaceProjectHosts(ctx, tx, &next); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("postgres: commit update project %q: %w", project.Name, err)
+	}
+	project.ObjectMeta.ResourceVersion = version
 	return nil
 }
 
@@ -1751,6 +1779,9 @@ func (s *Store) changeSpec(ctx context.Context, name string, change func(current
 	).Scan(&stored.ObjectMeta.ResourceVersion)
 	if err != nil {
 		return nil, fmt.Errorf("postgres: update project spec %q: %w", name, err)
+	}
+	if err := replaceProjectHosts(ctx, tx, &stored); err != nil {
+		return nil, err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("postgres: commit update project spec %q: %w", name, err)

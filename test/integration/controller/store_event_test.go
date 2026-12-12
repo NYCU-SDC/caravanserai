@@ -31,7 +31,7 @@ func TestUpdateNodeStatusOnlyPublishesOnPhaseChange(t *testing.T) {
 	defer store.Close()
 
 	// Clean slate.
-	_, err = shared.pool.Exec(ctx, "TRUNCATE TABLE resources")
+	_, err = shared.pool.Exec(ctx, "TRUNCATE TABLE project_hosts, resources")
 	require.NoError(t, err, "truncate")
 
 	// Subscribe to node.updated events before any operations.
