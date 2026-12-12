@@ -25,6 +25,7 @@ func NewGetCmd() *cobra.Command {
 	getCmd.AddCommand(newGetNodesCmd())
 	getCmd.AddCommand(newGetProjectsCmd())
 	getCmd.AddCommand(newGetSecretsCmd())
+	getCmd.AddCommand(newProjectGroupCmd("get"))
 	return getCmd
 }
 

@@ -1,0 +1,12 @@
+apiVersion: caravanserai/v1
+kind: ProjectGroup
+metadata:
+  name: core-system
+  namespace: default
+spec:
+  baseDomain: core-system.sdc.nycu.club
+  defaults:
+    ingressScope: Internal
+  lifecycle:
+    ttlByEnvironment:
+      snapshot: 168h

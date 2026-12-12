@@ -36,6 +36,7 @@ func NewDescribeCmd() *cobra.Command {
 	describeCmd.AddCommand(newDescribeNodeCmd())
 	describeCmd.AddCommand(newDescribeProjectCmd())
 	describeCmd.AddCommand(newDescribeSecretCmd())
+	describeCmd.AddCommand(newProjectGroupCmd("describe"))
 	return describeCmd
 }
 
@@ -322,6 +323,10 @@ func describeProject(w io.Writer, project *v1.Project) {
 			fmt.Fprintf(w, "      Scope:   %s\n", stringOrNone(string(ing.Access.Scope)))
 		}
 	}
+
+	// Group membership is stored explicitly, even before policy resolution is enabled.
+	printField(w, "  Group", stringOrNone(project.Spec.GroupRef))
+	printField(w, "  Group Resource Version", stringOrNone(project.Annotations[v1.AnnotationGroupResourceVersion]))
 
 	// ExpireAt
 	fmt.Fprintln(w)

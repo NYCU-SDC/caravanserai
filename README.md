@@ -415,6 +415,29 @@ Projects keep theirs until the resource row is deleted.
 Migration 010 creates an empty claim table. Existing Projects acquire claims
 when their spec is next written; no existing resources are backfilled.
 
+### ProjectGroups
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `POST` | `/api/v1/projectgroups` | Create shared Project policy |
+| `GET` | `/api/v1/projectgroups` | List ProjectGroups |
+| `GET` | `/api/v1/projectgroups/{name}` | Get a ProjectGroup |
+| `PUT` | `/api/v1/projectgroups/{name}` | Replace policy, labels and annotations |
+| `DELETE` | `/api/v1/projectgroups/{name}` | Delete an unreferenced Group; otherwise 409 with reference count |
+
+Manage Groups with `caractl apply -f examples/projectgroup.yaml`,
+`caractl get projectgroups`, `caractl describe projectgroup core-system`, and
+`caractl delete projectgroup core-system`.
+A Project with `spec.groupRef` receives Group ingress defaults, a hostname
+`{host-or-ingress-name}.{variant}.{baseDomain}`, and an environment TTL when
+`expireAt` is omitted. Set labels `caravanserai.io/variant` (required for ingress)
+and `caravanserai.io/environment` (selects the TTL). Apply a manifest again to
+refresh expiry from server time or set `expireAt` explicitly to override it.
+Membership and both identity labels cannot change after creation (422).
+Group changes affect future applies; they do not mutate stored Projects.
+Apply [`examples/projectgroup.yaml`](examples/projectgroup.yaml) followed by
+[`examples/grouped-project.yaml`](examples/grouped-project.yaml) to try it.
+
 ### Overlay
 
 Requires cara-server to be configured with Headscale API credentials; otherwise these return a "not configured" error. Surfaced as `caractl overlay …`.

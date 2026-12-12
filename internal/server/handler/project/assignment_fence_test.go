@@ -20,9 +20,9 @@ import (
 )
 
 // fenceFakeStore records which write path the handler chose and lets a test
-// force a store error. It embeds store.ProjectStore so unrelated methods panic.
+// force a store error. It embeds projectStore so unrelated methods panic.
 type fenceFakeStore struct {
-	store.ProjectStore
+	projectStore
 
 	getProject *v1.Project
 	getErr     error
@@ -154,7 +154,7 @@ func TestPutCommittedBackupValidatesItsRequest(t *testing.T) {
 	}
 }
 
-func newFenceHandler(s store.ProjectStore) *Handler {
+func newFenceHandler(s projectStore) *Handler {
 	return NewHandler(zap.NewNop(), s, problem.NewWithMapping(handler.NewProblemMapping()))
 }
 

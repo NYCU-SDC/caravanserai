@@ -119,6 +119,7 @@ type Store interface {
 	NodeStore
 	ProjectStore
 	SecretStore
+	ProjectGroupStore
 	PreAuthKeyStore
 	APITokenStore
 }
@@ -536,4 +537,15 @@ type SecretStore interface {
 	// DeleteSecret removes a Secret by name.
 	// Returns ErrNotFound if it does not exist.
 	DeleteSecret(ctx context.Context, name string) error
+}
+
+// ProjectGroupStore persists shared policy in the default namespace.
+type ProjectGroupStore interface {
+	CreateProjectGroup(context.Context, *v1.ProjectGroup) error
+	GetProjectGroup(context.Context, string) (*v1.ProjectGroup, error)
+	ListProjectGroups(context.Context) ([]*v1.ProjectGroup, error)
+	UpdateProjectGroup(context.Context, *v1.ProjectGroup) error
+	// DeleteProjectGroup returns ErrConflictState with the reference count while
+	// any Project row still references the Group, including Terminating Projects.
+	DeleteProjectGroup(context.Context, string) error
 }

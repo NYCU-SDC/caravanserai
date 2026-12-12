@@ -130,6 +130,7 @@ var describeProjectCoveredFields = newStringSet(
 	"CreatedAt",
 	"UpdatedAt",
 	// Spec
+	"Spec.GroupRef",
 	"Spec.Size",
 	"Spec.Overlap",
 	"Spec.Services",
