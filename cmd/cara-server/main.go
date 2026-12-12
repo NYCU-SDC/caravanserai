@@ -248,7 +248,7 @@ func main() {
 		projectAdapter,
 		eventBus,
 	))
-	// TODO: ProjectGCController — handle spec.expireAt (post-MVP)
+	ctrlManager.Add(controller.NewProjectGCController(logger, pgStore, eventBus))
 	// TODO: ProjectTimeoutController — reschedule Scheduled projects whose Agent goes silent (post-MVP)
 
 	// ============================================
