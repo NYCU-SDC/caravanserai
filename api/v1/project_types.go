@@ -519,6 +519,9 @@ func (ProjectSize) JSONSchema() *jsonschema.Schema {
 
 // ProjectSpec is the desired state declared by the user.
 type ProjectSpec struct {
+	// GroupRef names the ProjectGroup supplying policy at admission.
+	GroupRef string `json:"groupRef,omitempty" yaml:"groupRef,omitempty"`
+
 	// Size declares the Project's resource footprint for capacity-aware
 	// placement. Omitting it means DefaultProjectSize; see EffectiveSize.
 	Size ProjectSize `json:"size,omitempty" yaml:"size,omitempty"`
