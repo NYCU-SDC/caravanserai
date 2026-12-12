@@ -33,7 +33,7 @@ func NewApplyCmd() *cobra.Command {
 		Long: `Apply creates or updates a resource defined in a YAML or JSON manifest.
 The kind field in the manifest determines which API endpoint is called.
 
-Supported kinds: Node, Project, Secret
+Supported kinds: Node, Project, Secret, ProjectGroup
 
 Examples:
   caractl apply -f node.yaml
@@ -150,6 +150,8 @@ func printApplyConfirmation(cmd *cobra.Command, result ApplyResult) {
 		fmt.Fprintf(cmd.OutOrStdout(), "node/%s %s\n", res.Name, verb)
 	case v1.Project:
 		fmt.Fprintf(cmd.OutOrStdout(), "project/%s %s\n", res.Name, verb)
+	case v1.ProjectGroup:
+		fmt.Fprintf(cmd.OutOrStdout(), "projectgroup/%s %s\n", res.Name, verb)
 	case v1.Secret:
 		fmt.Fprintf(cmd.OutOrStdout(), "secret/%s %s\n", res.Name, verb)
 	default:
