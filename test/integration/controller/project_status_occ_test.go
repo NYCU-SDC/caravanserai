@@ -43,7 +43,7 @@ func newOCCFixture(t *testing.T, name string) *occFixture {
 	require.NoError(t, err, "pgstore.New")
 	t.Cleanup(st.Close)
 
-	_, err = shared.pool.Exec(ctx, "TRUNCATE TABLE resources")
+	_, err = shared.pool.Exec(ctx, "TRUNCATE TABLE project_hosts, resources")
 	require.NoError(t, err, "truncate")
 
 	require.NoError(t, st.CreateProject(ctx, &v1.Project{

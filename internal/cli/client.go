@@ -443,6 +443,7 @@ func (c *Client) applyProject(ctx context.Context, raw []byte) (ApplyResult, err
 
 	// On 409, fall back to PUT for update.
 	if resp.StatusCode == http.StatusConflict {
+		postErr := checkStatus(resp)
 		_ = resp.Body.Close()
 
 		var meta struct {
@@ -468,6 +469,11 @@ func (c *Client) applyProject(ctx context.Context, raw []byte) (ApplyResult, err
 		defer putResp.Body.Close()
 
 		if err := checkStatus(putResp); err != nil {
+			// A hostname conflict can reject creation even though this resource name
+			// is free. Preserve that conflict instead of reporting the fallback's 404.
+			if putResp.StatusCode == http.StatusNotFound {
+				return ApplyResult{}, postErr
+			}
 			return ApplyResult{}, err
 		}
 
