@@ -1,0 +1,155 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "projectgroup.json",
+  "$ref": "#/$defs/ProjectGroup",
+  "$defs": {
+    "IngressScope": {
+      "type": "string",
+      "enum": [
+        "Internal"
+      ],
+      "description": "Controls whether a route is exposed to the public internet or only to the Headscale overlay network."
+    },
+    "ObjectMeta": {
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Name is the unique identifier within its Kind namespace."
+        },
+        "uid": {
+          "type": "string",
+          "description": "UID is an immutable, server-generated identity assigned once when the\nresource is first created. Unlike Name, it is never reused: deleting and\nrecreating a resource with the same Name yields a different UID. Runtime\nownership (e.g. Docker container labels) is fenced on UID so a delayed\nrequest or a leftover container from a previous lifetime of the same Name\ncannot be mistaken for the current resource. Clients cannot set or change\nit; any client-supplied value is ignored by the server."
+        },
+        "namespace": {
+          "type": "string",
+          "description": "Namespace scopes this resource within its Kind. 1.0 locks every write to\n\"\" or \"default\" (enforced in ValidateNamespace); see api/v1/validation.go\nfor the removal pointer once namespaces open up post-1.0."
+        },
+        "resourceVersion": {
+          "type": "integer",
+          "description": "ResourceVersion is set by the server and incremented on every write. It\nis currently a pure write-counter; optimistic-concurrency conflict\nchecking is a separate post-1.0 task."
+        },
+        "specRevision": {
+          "type": "integer",
+          "description": "SpecRevision counts the versions of a Project's spec: 1 when the\nProject is created, and one more each time an update changes the spec's\ncontent. An update that sends the same spec leaves it alone. It is what\nstatus.observedSpecRevision is compared with to tell whether the latest\nspec is running. Unlike ResourceVersion it does not move on status\nwrites, and it is not the assignment generation, which counts\nplacements on Nodes. Set by the server; any client value is ignored.\nZero on kinds other than Project."
+        },
+        "labels": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object",
+          "description": "Labels are arbitrary key/value pairs used for selection and grouping."
+        },
+        "annotations": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object",
+          "description": "Annotations are non-identifying metadata (e.g. human-readable hints)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "CreatedAt is set by the server on first write."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "UpdatedAt is set by the server on every write."
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "description": "ObjectMeta holds identity and classification metadata common to all resources."
+    },
+    "ProjectGroup": {
+      "properties": {
+        "apiVersion": {
+          "type": "string",
+          "description": "APIVersion identifies the versioned schema this resource conforms to, e.g. \"caravanserai/v1\"."
+        },
+        "kind": {
+          "type": "string",
+          "description": "Kind is the resource type, e.g. \"Node\", \"Project\"."
+        },
+        "metadata": {
+          "$ref": "#/$defs/ObjectMeta"
+        },
+        "spec": {
+          "$ref": "#/$defs/ProjectGroupSpec"
+        },
+        "status": {
+          "$ref": "#/$defs/ProjectGroupStatus"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "apiVersion",
+        "kind",
+        "metadata",
+        "spec"
+      ],
+      "description": "ProjectGroup holds policy; changing it never mutates existing Projects."
+    },
+    "ProjectGroupDefaults": {
+      "properties": {
+        "ingressScope": {
+          "$ref": "#/$defs/IngressScope",
+          "description": "IngressScope may be omitted; v1 supports Internal only."
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "description": "ProjectGroupDefaults supplies defaults when a Project is admitted."
+    },
+    "ProjectGroupLifecycle": {
+      "properties": {
+        "ttlByEnvironment": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object",
+          "description": "TTLByEnvironment keys match caravanserai.io/environment label values;\neach value must parse as a strictly positive Go duration, such as 168h."
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "description": "ProjectGroupLifecycle maps environment labels to positive time.ParseDuration strings."
+    },
+    "ProjectGroupSpec": {
+      "properties": {
+        "baseDomain": {
+          "type": "string",
+          "maxLength": 253,
+          "minLength": 1,
+          "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$",
+          "description": "BaseDomain is a lowercase DNS domain without a wildcard or trailing dot."
+        },
+        "defaults": {
+          "$ref": "#/$defs/ProjectGroupDefaults",
+          "description": "Defaults applies only when a referencing Project omits a policy field."
+        },
+        "lifecycle": {
+          "$ref": "#/$defs/ProjectGroupLifecycle",
+          "description": "Lifecycle defines expiration policy by environment label."
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "baseDomain"
+      ],
+      "description": "ProjectGroupSpec holds shared policy for explicitly referencing Projects."
+    },
+    "ProjectGroupStatus": {
+      "properties": {},
+      "additionalProperties": false,
+      "type": "object",
+      "description": "ProjectGroupStatus is empty because Groups have no controller or lifecycle phase."
+    }
+  },
+  "title": "ProjectGroup"
+}

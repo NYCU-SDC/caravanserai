@@ -5,7 +5,7 @@ package schemas
 
 import "embed"
 
-// FS holds node.json, project.json and secret.json.
+// FS holds the generated resource schemas.
 //
 //go:embed *.json
 var FS embed.FS
