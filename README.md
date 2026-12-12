@@ -428,7 +428,15 @@ when their spec is next written; no existing resources are backfilled.
 Manage Groups with `caractl apply -f examples/projectgroup.yaml`,
 `caractl get projectgroups`, `caractl describe projectgroup core-system`, and
 `caractl delete projectgroup core-system`.
-`Project.spec.groupRef` is stored but policy resolution is not enabled yet.
+A Project with `spec.groupRef` receives Group ingress defaults, a hostname
+`{host-or-ingress-name}.{variant}.{baseDomain}`, and an environment TTL when
+`expireAt` is omitted. Set labels `caravanserai.io/variant` (required for ingress)
+and `caravanserai.io/environment` (selects the TTL). Apply a manifest again to
+refresh expiry from server time or set `expireAt` explicitly to override it.
+Membership and both identity labels cannot change after creation (422).
+Group changes affect future applies; they do not mutate stored Projects.
+Apply [`examples/projectgroup.yaml`](examples/projectgroup.yaml) followed by
+[`examples/grouped-project.yaml`](examples/grouped-project.yaml) to try it.
 
 ### Overlay
 

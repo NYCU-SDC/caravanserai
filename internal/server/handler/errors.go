@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	v1 "NYCU-SDC/caravanserai/api/v1"
 	"NYCU-SDC/caravanserai/internal/server/auth"
 	"NYCU-SDC/caravanserai/internal/server/authz"
 	"NYCU-SDC/caravanserai/internal/store"
@@ -51,6 +52,7 @@ func RequireAdmin(ctx context.Context) error {
 // to problem.NewWithMapping to create an HttpWriter.
 //
 // Mapped errors:
+//   - v1.ErrInvalidProjectGroup  → 422 Unprocessable Entity
 //   - store.ErrNotFound          → 404 Not Found
 //   - store.ErrAlreadyExists     → 409 Conflict
 //   - store.ErrHostnameConflict  → 409 Conflict
@@ -67,6 +69,10 @@ func RequireAdmin(ctx context.Context) error {
 func NewProblemMapping() func(error) problem.Problem {
 	return func(err error) problem.Problem {
 		switch {
+		case errors.Is(err, v1.ErrInvalidProjectGroup):
+			return problem.Problem{Title: "Unprocessable Entity", Status: 422,
+				Type: "https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/422", Detail: err.Error()}
+
 		case errors.Is(err, store.ErrNotFound):
 			return problem.NewNotFoundProblem(err.Error())
 

@@ -267,8 +267,9 @@ type IngressAccess struct {
 
 // IngressDef describes a single HTTP ingress rule for a Project.
 //
-// If Host contains a dot it is used verbatim; otherwise the final hostname
-// is assembled as: {host}.{environment}.{baseDomain}.
+// Group admission expands a short host (or Name when Host is empty) into
+// {host-or-name}.{variant}.{baseDomain}. The Agent uses hosts containing a dot
+// verbatim; ungrouped short hosts become {host}.{project}.local.
 type IngressDef struct {
 	Name   string        `json:"name"             yaml:"name"`
 	Host   string        `json:"host,omitempty"   yaml:"host,omitempty"`

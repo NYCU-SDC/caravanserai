@@ -1,0 +1,18 @@
+apiVersion: caravanserai/v1
+kind: Project
+metadata:
+  name: core-system-pr-45
+  labels:
+    caravanserai.io/environment: snapshot
+    caravanserai.io/variant: pr-45
+spec:
+  groupRef: core-system
+  size: Small
+  services:
+    - name: web
+      image: nginx:alpine
+  ingress:
+    - name: web
+      target:
+        service: web
+        port: 80

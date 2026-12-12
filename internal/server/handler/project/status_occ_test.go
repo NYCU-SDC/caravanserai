@@ -19,12 +19,12 @@ import (
 	"go.uber.org/zap"
 )
 
-// fakeProjectStore embeds store.ProjectStore so only the methods these tests
+// fakeProjectStore embeds projectStore so only the methods these tests
 // exercise need implementing. Anything else panics on a nil interface call,
 // which is the intent: a handler quietly reaching for another store method
 // should fail the test rather than pass through an accidental stub.
 type fakeProjectStore struct {
-	store.ProjectStore
+	projectStore
 
 	status v1.ProjectStatus
 
@@ -84,7 +84,7 @@ func (f *fakeProjectStore) ReportProjectStatusFenced(
 	return f.UpdateProjectStatusWithRetry(ctx, name, mutate)
 }
 
-func newTestHandler(s store.ProjectStore) *Handler {
+func newTestHandler(s projectStore) *Handler {
 	return NewHandler(
 		zap.NewNop(),
 		s,

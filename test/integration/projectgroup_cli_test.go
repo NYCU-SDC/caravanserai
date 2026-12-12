@@ -90,9 +90,9 @@ spec:
 	require.NoError(t, json.Unmarshal([]byte(mustRun("get", "project", name, "-o", "json")), &project))
 	assert.Equal(t, name, project.Spec.GroupRef)
 	require.Len(t, project.Spec.Ingress, 1)
-	assert.Equal(t, "api", project.Spec.Ingress[0].Host, "stage one must not resolve hostnames")
-	assert.Nil(t, project.Spec.ExpireAt, "stage one must not apply TTL defaults")
-	assert.Empty(t, project.Annotations["caravanserai.io/group-resource-version"])
+	assert.Equal(t, "api.pr-7.core-system.sdc.nycu.club", project.Spec.Ingress[0].Host)
+	assert.NotNil(t, project.Spec.ExpireAt)
+	assert.Equal(t, "1", project.Annotations[v1.AnnotationGroupResourceVersion])
 	assert.Regexp(t, regexp.MustCompile(`Referencing Projects:\s+1`), mustRun("describe", "projectgroup", name))
 	assert.Regexp(t, regexp.MustCompile(`Group:\s+`+name), mustRun("describe", "project", name))
 	outputString, err := run("delete", "projectgroup", name)
@@ -113,7 +113,8 @@ spec:
 	_, err = run("get", "projectgroup", name)
 	require.Error(t, err)
 
-	// A stored groupRef is deliberately unresolved until admission is implemented.
-	mustRun("apply", "-f", projectFile)
-	mustRun("delete", "project", name)
+	// Admission rejects a reference after its Group has been deleted.
+	outputString, err = run("apply", "-f", projectFile)
+	require.Error(t, err)
+	assert.Contains(t, outputString, "does not exist")
 }
