@@ -304,6 +304,8 @@ The file is the one named by `--config` or `CARA_CONFIG`, and a named file that 
 | `node_name` | `NODE_NAME` | OS hostname | Name to register with |
 | `heartbeat_interval` | `HEARTBEAT_INTERVAL` | `30s` | Heartbeat frequency |
 | `docker_host` | `DOCKER_HOST` | `unix:///var/run/docker.sock` | Docker daemon endpoint |
+| `data_root` | `AGENT_DATA_ROOT` | `/var/lib/cara` | Directory for the Node token, Managed volumes and backup staging |
+| `min_free_bytes` | `AGENT_MIN_FREE_BYTES` | `2147483648` (2 GiB) | Backups and restores are refused below this much free space on `data_root`. `AGENT_MIN_FREE_BYTES=0` turns the check off |
 
 ### caractl flags
 

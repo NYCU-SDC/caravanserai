@@ -3,6 +3,7 @@ package config
 import (
 	"flag"
 	"os"
+	"strconv"
 	"time"
 
 	configutil "github.com/NYCU-SDC/summer/pkg/config"
@@ -276,6 +277,7 @@ func AgentFromEnv(cfg *AgentConfig, logger *LogBuffer) (*AgentConfig, error) {
 		ListenPort:       os.Getenv("AGENT_LISTEN_PORT"),
 		ProxyListenAddr:  os.Getenv("PROXY_LISTEN_ADDR"),
 		AdvertiseIP:      os.Getenv("AGENT_ADVERTISE_IP"),
+		DataRoot:         os.Getenv("AGENT_DATA_ROOT"),
 		HeadscaleURL:     os.Getenv("HEADSCALE_URL"),
 		PreauthKeyFile:   os.Getenv("HEADSCALE_PREAUTH_KEY_FILE"),
 		OverlayHostname:  os.Getenv("OVERLAY_HOSTNAME"),
@@ -299,7 +301,20 @@ func AgentFromEnv(cfg *AgentConfig, logger *LogBuffer) (*AgentConfig, error) {
 		}
 	}
 
-	return mergeAgentConfig(cfg, envConfig)
+	merged, err := mergeAgentConfig(cfg, envConfig)
+	if err != nil {
+		return merged, err
+	}
+	// Set after the merge, which takes a zero for "not set": here 0 turns the
+	// check off.
+	if raw := os.Getenv("AGENT_MIN_FREE_BYTES"); raw != "" {
+		if n, err := strconv.ParseUint(raw, 10, 64); err == nil {
+			merged.MinFreeBytes = n
+		} else {
+			logger.Warn("Invalid AGENT_MIN_FREE_BYTES, ignoring", err, map[string]string{"value": raw})
+		}
+	}
+	return merged, nil
 }
 
 func AgentFromFlags(cfg *AgentConfig) (*AgentConfig, error) {
