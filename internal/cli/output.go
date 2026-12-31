@@ -63,6 +63,8 @@ func (p *Printer) PrintAny(v any) error {
 			return p.PrintNode(res)
 		case v1.Project:
 			return p.PrintProject(res)
+		case v1.ProjectGroup:
+			return p.PrintProjectGroup(res)
 		default:
 			return printJSON(p.Out, res)
 		}

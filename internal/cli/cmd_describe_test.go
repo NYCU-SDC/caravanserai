@@ -18,7 +18,7 @@ import (
 // Embedded (anonymous) structs are flattened. The paths use dot notation,
 // e.g. "Spec.Hostname", "Status.Network.OverlayIP".
 func collectFieldPaths(t reflect.Type, prefix string) []string {
-	if t.Kind() == reflect.Ptr {
+	if t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
 	if t.Kind() != reflect.Struct {
@@ -42,7 +42,7 @@ func collectFieldPaths(t reflect.Type, prefix string) []string {
 		}
 
 		ft := f.Type
-		if ft.Kind() == reflect.Ptr {
+		if ft.Kind() == reflect.Pointer {
 			ft = ft.Elem()
 		}
 
@@ -130,6 +130,7 @@ var describeProjectCoveredFields = newStringSet(
 	"CreatedAt",
 	"UpdatedAt",
 	// Spec
+	"Spec.GroupRef",
 	"Spec.Size",
 	"Spec.Overlap",
 	"Spec.Services",

@@ -1,0 +1,22 @@
+# Run with `make lint`. Only linters that find bugs, not style: gofmt and review
+# cover style. Everything here passes on main, so there is no baseline to keep.
+version: "2"
+
+run:
+  build-tags: [e2e]
+
+linters:
+  default: none
+  enable: [govet, errcheck, ineffassign, staticcheck, unused]
+  settings:
+    staticcheck:
+      checks: ["SA*"]
+  exclusions:
+    rules:
+      # Nothing useful is left to do when closing after a read or printing to a
+      # terminal fails.
+      - linters: [errcheck]
+        text: "Error return value of `(.*\\.Close|fmt\\.Fprint\\w*)` is not checked"
+
+formatters:
+  enable: [gofmt]

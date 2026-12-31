@@ -872,7 +872,7 @@ func (s *Store) ClearProjectCondition(ctx context.Context, name string, conditio
 // assignmentFenceWHERE is the SQL predicate that pins a write to one exact
 // assignment: the immutable UID column, and the nodeRef and generation carried
 // inside the status JSONB. COALESCE keeps the comparison total — a Pending row
-// with no nodeRef reads as '' and a row with no generation reads as 0, so an
+// with no nodeRef reads as ” and a row with no generation reads as 0, so an
 // Agent presenting an empty or zero fence still matches only a row that is
 // genuinely empty or zero, never NULL-swallowed into a false positive.
 //

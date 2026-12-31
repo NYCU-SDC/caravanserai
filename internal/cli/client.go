@@ -252,6 +252,8 @@ func (c *Client) ApplyResource(ctx context.Context, raw []byte) (ApplyResult, er
 		return c.applyProject(ctx, raw)
 	case "Secret":
 		return c.applySecret(ctx, raw)
+	case "ProjectGroup":
+		return c.applyProjectGroup(ctx, raw)
 	default:
 		return ApplyResult{}, fmt.Errorf("unsupported kind %q", meta.Kind)
 	}

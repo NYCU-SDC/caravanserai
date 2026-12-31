@@ -415,6 +415,21 @@ Projects keep theirs until the resource row is deleted.
 Migration 010 creates an empty claim table. Existing Projects acquire claims
 when their spec is next written; no existing resources are backfilled.
 
+### ProjectGroups
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `POST` | `/api/v1/projectgroups` | Create shared Project policy |
+| `GET` | `/api/v1/projectgroups` | List ProjectGroups |
+| `GET` | `/api/v1/projectgroups/{name}` | Get a ProjectGroup |
+| `PUT` | `/api/v1/projectgroups/{name}` | Replace policy, labels and annotations |
+| `DELETE` | `/api/v1/projectgroups/{name}` | Delete an unreferenced Group; otherwise 409 with reference count |
+
+Manage Groups with `caractl apply -f examples/projectgroup.yaml`,
+`caractl get projectgroups`, `caractl describe projectgroup core-system`, and
+`caractl delete projectgroup core-system`.
+`Project.spec.groupRef` is stored but policy resolution is not enabled yet.
+
 ### Overlay
 
 Requires cara-server to be configured with Headscale API credentials; otherwise these return a "not configured" error. Surfaced as `caractl overlay …`.
