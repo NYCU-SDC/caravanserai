@@ -30,6 +30,10 @@ var ErrNotFound = errors.New("resource not found")
 // already in use.
 var ErrAlreadyExists = errors.New("resource already exists")
 
+// ErrHostnameConflict means another Project owns a requested ingress hostname.
+// It is distinct from a duplicate resource name, which apply can update.
+var ErrHostnameConflict = errors.New("hostname already in use")
+
 // ErrWrongNode is returned when a Node-bound token is presented for a different
 // Node than the one it was issued for.
 var ErrWrongNode = errors.New("the token was issued for another Node")
@@ -159,6 +163,20 @@ type APITokenStore interface {
 }
 
 // ============================================================
+// Agent signing key
+// ============================================================
+
+// AgentSigningKeyStore keeps the Ed25519 private key cara-server signs its
+// requests to Agents with (CARA-139). There is one, shared by every server
+// on the database.
+type AgentSigningKeyStore interface {
+	// AgentSigningKey returns the stored key. When there is none it stores
+	// the one generate returns, unless another server stored one first, and
+	// returns whichever was stored.
+	AgentSigningKey(ctx context.Context, generate func() ([]byte, error)) ([]byte, error)
+}
+
+// ============================================================
 // PreAuthKey
 // ============================================================
 
@@ -266,7 +284,8 @@ type TakeoverAudit struct {
 
 type ProjectStore interface {
 	// CreateProject persists a new Project.  Returns ErrAlreadyExists if a
-	// Project with the same name already exists.
+	// Project with the same name already exists. Hostnames are claimed in the
+	// same transaction; ErrHostnameConflict rolls back the entire creation.
 	CreateProject(ctx context.Context, project *v1.Project) error
 
 	// GetProject returns the Project with the given name.
@@ -284,7 +303,8 @@ type ProjectStore interface {
 	// each phase and merging the results, but may be more efficient.
 	ListProjectsByPhases(ctx context.Context, phases []v1.ProjectPhase) ([]*v1.Project, error)
 
-	// UpdateProject replaces the full Project record (spec + status).
+	// UpdateProject replaces the full Project record (spec + status) and its
+	// hostname claims atomically.
 	// Returns ErrNotFound if it does not exist.
 	UpdateProject(ctx context.Context, project *v1.Project) error
 

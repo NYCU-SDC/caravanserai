@@ -53,6 +53,7 @@ func RequireAdmin(ctx context.Context) error {
 // Mapped errors:
 //   - store.ErrNotFound          → 404 Not Found
 //   - store.ErrAlreadyExists     → 409 Conflict
+//   - store.ErrHostnameConflict  → 409 Conflict
 //   - store.ErrConflictState     → 409 Conflict
 //   - store.ErrVersionConflict   → 409 Conflict
 //   - ErrServiceNotConfigured    → 503 Service Unavailable
@@ -101,7 +102,7 @@ func NewProblemMapping() func(error) problem.Problem {
 				Detail: err.Error(),
 			}
 
-		case errors.Is(err, store.ErrConflictState):
+		case errors.Is(err, store.ErrConflictState), errors.Is(err, store.ErrHostnameConflict):
 			return problem.Problem{
 				Title:  "Conflict",
 				Status: 409,

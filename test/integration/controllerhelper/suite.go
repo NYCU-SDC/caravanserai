@@ -139,11 +139,11 @@ func (s *Suite) Start(t *testing.T) context.Context {
 	return ctx
 }
 
-// TruncateAll removes all rows from the resources table, resetting state
+// TruncateAll removes all resources and hostname claims, resetting state
 // between tests.
 func (s *Suite) TruncateAll(t *testing.T) {
 	t.Helper()
-	_, err := s.Pool.Exec(context.Background(), "TRUNCATE TABLE resources")
+	_, err := s.Pool.Exec(context.Background(), "TRUNCATE TABLE project_hosts, resources")
 	require.NoError(t, err, "TruncateAll")
 }
 
