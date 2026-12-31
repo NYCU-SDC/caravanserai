@@ -89,6 +89,13 @@ test:
 		&& echo -e "==> $(BLUE)All tests passed$(NC)" \
 		|| (echo -e "==> $(RED)Tests failed$(NC)" && exit 1)
 
+# The version is pinned here so that CI and every developer run the same one.
+lint:
+	@echo -e ":: $(GREEN)Running linters...$(NC)"
+	@go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run \
+		&& echo -e "==> $(BLUE)No lint issues$(NC)" \
+		|| (echo -e "==> $(RED)Lint failed$(NC)" && exit 1)
+
 # The store package also carries e2e tests that need its internals, such as a
 # hook between a read and its compare-and-swap. It runs as a separate go test
 # because -args -verbose is defined only by the test/integration suite.
@@ -219,7 +226,7 @@ install-hooks:
 		&& echo -e "==> $(BLUE)Git hooks installed (using .githooks/)$(NC)" \
 		|| (echo -e "==> $(RED)Failed to configure git hooks$(NC)" && exit 1)
 
-.PHONY: all prepare build package run-server run-agent run-cli test test-integration test-orphan-e2e test-recovery-e2e test-managed-failover-e2e test-pgdiff-e2e schemas
+.PHONY: all prepare build package run-server run-agent run-cli test lint test-integration test-orphan-e2e test-recovery-e2e test-managed-failover-e2e test-pgdiff-e2e schemas
 .PHONY: dev-up dev-down dev-reset dev-server dev-logs install-hooks
 .PHONY: walg-backup walg-restore walg-verify
 .PHONY: build-cara-postgres-image test-cara-postgres-image
