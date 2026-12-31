@@ -2,7 +2,7 @@
 
 A lightweight container platform for Docker Compose-style workloads on machines that sit in different networks and share no storage. One Go module, three binaries: `cara-server` (API and controllers), `cara-agent` (one per Node, drives Docker), `caractl` (CLI).
 
-Before changing code, read [docs/architecture.md](docs/architecture.md): which package owns what, how a Project moves through its phases, and the rules that hold it together. [README.md](README.md) covers use: configuration, API routes, manifests.
+Before changing code, read [ARCHITECTURE.md](ARCHITECTURE.md): which package owns what, how a Project moves through its phases, and the rules that hold it together. [README.md](README.md) covers use: configuration, API routes, manifests.
 
 ## Check your change
 

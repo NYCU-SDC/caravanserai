@@ -13,7 +13,7 @@ Copy ProjectGroup, the newest and smallest kind. `git show --stat 61c19bd` lists
 4. **Handler**: a package like `internal/server/handler/projectgroup`, registered in `cmd/cara-server/main.go`.
 5. **Authorization**: decide who may call the routes, in `internal/server/authz`. An agent's token must not reach a route it does not need.
 6. **caractl**: a client file and a command file like `internal/cli/client_projectgroup.go` and `internal/cli/cmd_projectgroup.go`, then connect the kind to apply, get, describe, delete, explain and output.
-7. **Controller**, only if something has to happen in the background: see rules 5 and 7 in `docs/architecture.md`.
+7. **Controller**, only if something has to happen in the background: see rules 5 and 7 in `ARCHITECTURE.md`.
 8. **Example and README**: a manifest in `examples/`, and the routes in the README.
 9. **Tests**: validation as unit tests; CRUD, conflicts and the CLI in `test/integration/`, like `test/integration/projectgroup_test.go` and `test/integration/projectgroup_cli_test.go`.
 

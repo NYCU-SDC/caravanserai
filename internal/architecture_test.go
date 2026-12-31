@@ -314,7 +314,7 @@ func TestGuidesNameOnlyWhatExists(t *testing.T) {
 	guides, err := filepath.Glob(filepath.Join(root, ".agents/skills/*/*.md"))
 	require.NoError(t, err)
 	require.NotEmpty(t, guides)
-	guides = append(guides, filepath.Join(root, "AGENTS.md"), filepath.Join(root, "docs/architecture.md"))
+	guides = append(guides, filepath.Join(root, "AGENTS.md"), filepath.Join(root, "ARCHITECTURE.md"))
 	for _, guide := range guides {
 		text, err := os.ReadFile(guide)
 		require.NoError(t, err)
