@@ -140,8 +140,5 @@ func (rt *RouteTable) Routes() map[string]string {
 // A future ticket (CARA-17) will implement the full PRD rule:
 // {host}.{environment}.{baseDomain}.
 func ResolveHost(host, projectName string) string {
-	if strings.Contains(host, ".") {
-		return host
-	}
-	return fmt.Sprintf("%s.%s.local", host, projectName)
+	return v1.ResolveIngressHost(host, projectName)
 }
