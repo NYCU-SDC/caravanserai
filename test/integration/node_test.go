@@ -28,6 +28,7 @@ import (
 	"NYCU-SDC/caravanserai/internal/server/handler/agentproxy"
 	nodehandler "NYCU-SDC/caravanserai/internal/server/handler/node"
 	projecthandler "NYCU-SDC/caravanserai/internal/server/handler/project"
+	projectgrouphandler "NYCU-SDC/caravanserai/internal/server/handler/projectgroup"
 	secrethandler "NYCU-SDC/caravanserai/internal/server/handler/secret"
 	tokenhandler "NYCU-SDC/caravanserai/internal/server/handler/token"
 	pgstore "NYCU-SDC/caravanserai/internal/store/postgres"
@@ -142,6 +143,7 @@ func run(m *testing.M) int {
 	apiSrv.Register(nodehandler.NewHandler(logger, pgStore, pgStore, pgStore, agentDialer, problemWriter))
 	apiSrv.Register(projecthandler.NewHandler(logger, pgStore, problemWriter))
 	apiSrv.Register(secrethandler.NewHandler(logger, pgStore, problemWriter))
+	apiSrv.Register(projectgrouphandler.NewHandler(logger, pgStore, problemWriter))
 	apiSrv.Register(tokenhandler.NewHandler(logger, pgStore, problemWriter))
 	apiSrv.Register(agentproxy.NewHandler(logger, pgStore, agentDialer, signer, problemWriter))
 	apiSrv.RequireAuthentication(auth.NewAuthenticator(logger, pgStore, testAdminToken))

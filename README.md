@@ -406,6 +406,30 @@ The agent calls `POST /api/v1/nodes/{name}/join` with the join token as its bear
 | `POST` | `/api/v1/projects/{name}/recovery/takeover` | Override the release gate for a Node that will not report back (admin only; `caractl takeover`) |
 | `GET` | `/api/v1/projects/{name}/recovery/takeover-audit` | List recorded takeovers of the Project (admin only; `caractl takeover-audit`) |
 
+Ingress hostnames are reserved across Projects. Short hosts reserve
+`{host}.{project}.local`; hosts containing a dot reserve that hostname as-is.
+A hostname conflict returns `409`, and the whole Project write is rolled back.
+Spec updates replace reservations atomically; Terminating and Terminated
+Projects keep theirs until the resource row is deleted.
+
+Migration 010 creates an empty claim table. Existing Projects acquire claims
+when their spec is next written; no existing resources are backfilled.
+
+### ProjectGroups
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `POST` | `/api/v1/projectgroups` | Create shared Project policy |
+| `GET` | `/api/v1/projectgroups` | List ProjectGroups |
+| `GET` | `/api/v1/projectgroups/{name}` | Get a ProjectGroup |
+| `PUT` | `/api/v1/projectgroups/{name}` | Replace policy, labels and annotations |
+| `DELETE` | `/api/v1/projectgroups/{name}` | Delete an unreferenced Group; otherwise 409 with reference count |
+
+Manage Groups with `caractl apply -f examples/projectgroup.yaml`,
+`caractl get projectgroups`, `caractl describe projectgroup core-system`, and
+`caractl delete projectgroup core-system`.
+`Project.spec.groupRef` is stored but policy resolution is not enabled yet.
+
 ### Agent access
 
 The agent API (`:9090`) answers only requests cara-server signed (CARA-139), except `GET /healthz`. cara-server keeps an Ed25519 key in its database and signs each request it sends an agent with a short-lived assertion bound to that Node, the method and the request URI; the agent fetches the public key with its Node token. So logs and port-forward go through cara-server:

@@ -85,7 +85,7 @@ func TestEveryFieldExplains(t *testing.T) {
 			walk(path+"."+f.Name, depth+1)
 		}
 	}
-	for _, kind := range []string{"node", "project", "secret"} {
+	for _, kind := range []string{"node", "project", "secret", "projectgroup"} {
 		walk(kind, 0)
 	}
 	assert.Greater(t, count, 100)

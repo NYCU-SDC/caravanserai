@@ -539,6 +539,10 @@
     },
     "ProjectSpec": {
       "properties": {
+        "groupRef": {
+          "type": "string",
+          "description": "GroupRef names the ProjectGroup supplying policy at admission."
+        },
         "size": {
           "$ref": "#/$defs/ProjectSize",
           "description": "Size declares the Project's resource footprint for capacity-aware\nplacement. Omitting it means DefaultProjectSize; see EffectiveSize."

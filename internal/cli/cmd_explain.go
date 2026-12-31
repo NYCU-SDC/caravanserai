@@ -21,7 +21,7 @@ func NewExplainCmd() *cobra.Command {
 		Long: `explain prints a field's type, description and child fields, read from the
 JSON Schemas embedded in caractl at build time. It needs no server.
 
-Kinds: node, project, secret.
+Kinds: node, project, secret, projectgroup.
 
 Examples:
   caractl explain project
@@ -70,6 +70,7 @@ var schemaKinds = map[string][2]string{
 	"node": {"node.json", "Node"}, "nodes": {"node.json", "Node"},
 	"project": {"project.json", "Project"}, "projects": {"project.json", "Project"},
 	"secret": {"secret.json", "Secret"}, "secrets": {"secret.json", "Secret"},
+	"projectgroup": {"projectgroup.json", "ProjectGroup"}, "projectgroups": {"projectgroup.json", "ProjectGroup"},
 }
 
 // Explanation is what explain prints; -o json prints it as is.
@@ -95,7 +96,7 @@ func explain(arg string) (*Explanation, error) {
 	kindArg, path := strings.ToLower(parts[0]), parts[1:]
 	k, ok := schemaKinds[kindArg]
 	if !ok {
-		return nil, fmt.Errorf("unknown kind %q: valid kinds are node, project, secret", parts[0])
+		return nil, fmt.Errorf("unknown kind %q: valid kinds are node, project, secret, projectgroup", parts[0])
 	}
 	raw, err := schemas.FS.ReadFile(k[0])
 	if err != nil {

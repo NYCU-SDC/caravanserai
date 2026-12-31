@@ -29,6 +29,7 @@ import (
 	nodehandler "NYCU-SDC/caravanserai/internal/server/handler/node"
 	overlayhandler "NYCU-SDC/caravanserai/internal/server/handler/overlay"
 	projecthandler "NYCU-SDC/caravanserai/internal/server/handler/project"
+	projectgrouphandler "NYCU-SDC/caravanserai/internal/server/handler/projectgroup"
 	secrethandler "NYCU-SDC/caravanserai/internal/server/handler/secret"
 	tokenhandler "NYCU-SDC/caravanserai/internal/server/handler/token"
 	pgstore "NYCU-SDC/caravanserai/internal/store/postgres"
@@ -203,6 +204,7 @@ func main() {
 		projecthandler.WithPostgresDifferentialImage(cfg.PostgresDifferentialImage),
 		projecthandler.WithDefaultBackupInterval(cfg.DefaultBackupInterval)))
 	apiSrv.Register(secrethandler.NewHandler(logger, pgStore, problemWriter))
+	apiSrv.Register(projectgrouphandler.NewHandler(logger, pgStore, problemWriter))
 	apiSrv.Register(tokenhandler.NewHandler(logger, pgStore, problemWriter))
 	apiSrv.Register(agentproxy.NewHandler(logger, pgStore, agentDialer, agentSigner, problemWriter))
 

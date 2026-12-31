@@ -89,6 +89,14 @@ test:
 		&& echo -e "==> $(BLUE)All tests passed$(NC)" \
 		|| (echo -e "==> $(RED)Tests failed$(NC)" && exit 1)
 
+# The version is pinned here so that CI and every developer run the same one.
+.PHONY: lint
+lint:
+	@echo -e ":: $(GREEN)Running linters...$(NC)"
+	@go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run \
+		&& echo -e "==> $(BLUE)No lint issues$(NC)" \
+		|| (echo -e "==> $(RED)Lint failed$(NC)" && exit 1)
+
 # The store package also carries e2e tests that need its internals, such as a
 # hook between a read and its compare-and-swap. It runs as a separate go test
 # because -args -verbose is defined only by the test/integration suite.

@@ -1,4 +1,4 @@
--- 010_create_agent_signing_key.up.sql
+-- 011_create_agent_signing_key.up.sql
 --
 -- The Ed25519 key cara-server signs its requests to Agents with (CARA-139,
 -- ADR-0031). Agents fetch the public half and refuse requests on their API

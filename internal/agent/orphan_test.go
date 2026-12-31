@@ -64,6 +64,10 @@ type sweepRecord struct {
 	stopped    []docker.ProjectIdentity
 	removed    []docker.ProjectIdentity
 	reconciled []docker.ProjectIdentity
+	started    []docker.ProjectIdentity
+	// states is what InspectProject reports for every project. Nil reports
+	// each service's container as present and owned by the assignment.
+	states []docker.ContainerState
 }
 
 func newSweepFixture(local ...docker.ProjectIdentity) (*mockRuntime, *sweepRecord) {
@@ -82,6 +86,20 @@ func newSweepFixture(local ...docker.ProjectIdentity) (*mockRuntime, *sweepRecor
 		},
 		reconcileFn: func(_ context.Context, project *v1.Project) error {
 			record.reconciled = append(record.reconciled, projectIdentity(project))
+			return nil
+		},
+		inspectFn: func(_ context.Context, project *v1.Project) ([]docker.ContainerState, error) {
+			if record.states != nil {
+				return record.states, nil
+			}
+			states := make([]docker.ContainerState, 0, len(project.Spec.Services))
+			for _, svc := range project.Spec.Services {
+				states = append(states, docker.ContainerState{ServiceName: svc.Name, Status: "exited"})
+			}
+			return states, nil
+		},
+		startFn: func(_ context.Context, project *v1.Project) error {
+			record.started = append(record.started, projectIdentity(project))
 			return nil
 		},
 		getContainerIPs: func(context.Context, *v1.Project) (map[string]string, error) {
@@ -169,7 +187,7 @@ func TestSweepOrphans_NamespaceIsPartOfOwnership(t *testing.T) {
 	assert.Equal(t, []docker.ProjectIdentity{local}, record.stopped)
 }
 
-func TestSweepOrphans_RunningOwnershipReturnRecoversWorkloadAndRoutes(t *testing.T) {
+func TestSweepOrphans_RunningOwnershipReturnRestartsWorkloadAndRoutes(t *testing.T) {
 	project := identity("default", "returning")
 	runtime, record := newSweepFixture(project)
 	routes := &recordingRoutes{}
@@ -183,10 +201,68 @@ func TestSweepOrphans_RunningOwnershipReturnRecoversWorkloadAndRoutes(t *testing
 	sweep(runtime, routes, tracker, nil,
 		assignedProject("default", "returning", v1.ProjectPhaseRunning))
 
-	assert.Equal(t, []docker.ProjectIdentity{project}, record.reconciled)
+	assert.Equal(t, []docker.ProjectIdentity{project}, record.started,
+		"the stopped containers of the same assignment are started again")
+	assert.Empty(t, record.reconciled, "nothing is built: the containers keep the environment they were created with")
 	assert.Equal(t, []string{"returning"}, routes.updatedNames())
 	assert.Empty(t, record.removed)
 	assert.Equal(t, 0, tracker.pending())
+}
+
+// A Project placed back on a node it recently left is a new assignment. The
+// sweep must not build it: ReconcileProject alone neither resolves Secret
+// references nor restores Managed volume data, so the containers would start
+// with empty secrets. reconcileOne, later in the same tick, does both.
+func TestSweepOrphans_ScheduledOwnershipReturnIsLeftToReconcile(t *testing.T) {
+	project := identity("default", "placed-back")
+	runtime, record := newSweepFixture(project)
+	routes := &recordingRoutes{}
+	clock := &fakeClock{now: time.Now()}
+	tracker := newOrphanTracker(clock)
+
+	sweep(runtime, routes, tracker, nil)
+	require.Equal(t, []docker.ProjectIdentity{project}, record.stopped)
+
+	// The old assignment's containers are cleaned up before it comes back.
+	record.local = nil
+	clock.advance(time.Minute)
+	sweep(runtime, routes, tracker, nil,
+		assignedProject("default", "placed-back", v1.ProjectPhaseScheduled))
+
+	assert.Empty(t, record.reconciled)
+	assert.Empty(t, record.started)
+	assert.Empty(t, routes.updatedNames())
+	assert.Equal(t, 0, tracker.pending(), "the orphan cleanup is cancelled")
+}
+
+func TestSweepOrphans_RunningOwnershipReturnWithoutItsContainersIsLeftToHealthCheck(t *testing.T) {
+	cases := map[string][]docker.ContainerState{
+		"a container is missing": {},
+		"a container is another assignment's": {{
+			ServiceName: "web", Status: "exited",
+			NotOwned: errors.New("generation label 1 does not match 2"),
+		}},
+	}
+	for name, states := range cases {
+		t.Run(name, func(t *testing.T) {
+			project := identity("default", "returning")
+			runtime, record := newSweepFixture(project)
+			routes := &recordingRoutes{}
+			tracker := newOrphanTracker(&fakeClock{now: time.Now()})
+
+			sweep(runtime, routes, tracker, nil)
+			require.Equal(t, []docker.ProjectIdentity{project}, record.stopped)
+
+			record.states = states
+			sweep(runtime, routes, tracker, nil,
+				assignedProject("default", "returning", v1.ProjectPhaseRunning))
+
+			assert.Empty(t, record.started)
+			assert.Empty(t, record.reconciled)
+			assert.Empty(t, routes.updatedNames())
+			assert.Equal(t, 0, tracker.pending())
+		})
+	}
 }
 
 func TestSweepOrphans_FailedOwnershipReturnDoesNotStartWorkload(t *testing.T) {

@@ -3,8 +3,9 @@ name: CI
 on:
   push:
     branches: [main]
+  # Every pull request, whatever it targets: a stacked one has another branch as
+  # its base, and used to reach review without a single check having run.
   pull_request:
-    branches: [main]
 
 jobs:
   build-and-test:
@@ -32,6 +33,22 @@ jobs:
 
       - name: Run unit tests
         run: make test
+
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Run linters
+        run: make lint
 
   schema-check:
     name: Schema Freshness Check

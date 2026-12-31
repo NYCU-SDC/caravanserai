@@ -23,6 +23,7 @@ make prepare                  # go mod download
 ```bash
 # Unit tests
 make test                     # go test -cover ./...
+make lint                     # golangci-lint, the same version CI runs
 
 # Integration tests (requires Docker — spins up a disposable PostgreSQL)
 make test-integration         # go test -v -tags e2e -timeout 120s ./test/integration/...
@@ -36,6 +37,11 @@ go test -v ./internal/store/postgres/...
 ```
 
 Integration tests use `//go:build e2e` and require `-tags e2e` to compile.
+
+`internal/architecture_test.go` runs with the unit tests. It fails when a package
+imports one it must not, or when code writes a Project's phase without calling
+`v1.PhaseTransitionAllowed` first. Fix the code, not the rule; changing a rule is
+a design decision and needs its own explanation in the PR.
 
 ## Dev Environment
 
