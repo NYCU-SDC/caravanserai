@@ -38,7 +38,7 @@ EOF
 
 Started means the last command exits 0. A new Node can stay `NotReady` for about half a minute, until its first heartbeat.
 
-- Set `data_root` in the file. The `AGENT_DATA_ROOT` environment variable is not read, and the default, `/var/lib/cara`, needs root.
+- Keep `data_root` in the file: the default, `/var/lib/cara`, needs root.
 - Values in `.env` win over the shell's. If `.env` sets `DATABASE_URL`, change it there.
 - A port is taken: set `POSTGRES_PORT`, `MINIO_PORT` or `MINIO_CONSOLE_PORT` in `.env`, and use the same PostgreSQL port in `DATABASE_URL`. The server needs 8080, the agent 9090 and 8081, Headscale 8082.
 
