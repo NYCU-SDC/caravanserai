@@ -20,10 +20,12 @@ FROM postgres:16-trixie
 
 # Exact, because pgBackRest's TLS client and server must run the same version:
 # the repo host runs from this same image, and a version that depended on when
-# the image happened to be built would let two Nodes drift apart. The PGDG
-# repository keeps earlier versions, so a pinned build stays reproducible after
-# a newer release appears.
-ARG PGBACKREST_VERSION=2.59.3-1.pgdg13+1
+# the image happened to be built would let two Nodes drift apart.
+#
+# The PGDG repository drops a version a few releases after it is superseded:
+# 2.59.3 was gone within three months and this image stopped building. The build
+# therefore also reads PGDG's archive repository, which keeps every version.
+ARG PGBACKREST_VERSION=2.60.2-1.pgdg13+1
 
 # PG_VERSION is set by the base image, so the label reports the minor actually
 # installed rather than one written here and left to go stale.
@@ -34,11 +36,19 @@ LABEL org.opencontainers.image.title="cara-postgres" \
       dev.cara.base.image="postgres:16-trixie"
 
 RUN set -eux; \
+    # The archive answers only over HTTPS, and the base image has no CA
+    # certificates. They are removed again below.
+    apt-get update; \
+    apt-get install -y --no-install-recommends ca-certificates; \
+    sed 's#https\?://apt.postgresql.org/pub/repos/apt/\? trixie-pgdg #https://apt-archive.postgresql.org/pub/repos/apt trixie-pgdg-archive #' \
+      /etc/apt/sources.list.d/pgdg.list > /etc/apt/sources.list.d/pgdg-archive.list; \
+    grep -q apt-archive /etc/apt/sources.list.d/pgdg-archive.list; \
     apt-get update; \
     apt-get install -y --no-install-recommends \
       "pgbackrest=${PGBACKREST_VERSION}" \
       tini; \
-    rm -rf /var/lib/apt/lists/*; \
+    apt-get purge -y --auto-remove ca-certificates; \
+    rm -rf /var/lib/apt/lists/* /etc/apt/sources.list.d/pgdg-archive.list; \
     \
     # The package ships a sample config, and pgBackRest falls back to
     # /etc/pgbackrest.conf whenever /etc/pgbackrest/pgbackrest.conf is absent.
