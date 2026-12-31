@@ -22,6 +22,7 @@ func NewDeleteCmd() *cobra.Command {
 	deleteCmd.AddCommand(newDeleteNodeCmd())
 	deleteCmd.AddCommand(newDeleteProjectCmd())
 	deleteCmd.AddCommand(newDeleteSecretCmd())
+	deleteCmd.AddCommand(newProjectGroupCmd("delete"))
 	return deleteCmd
 }
 

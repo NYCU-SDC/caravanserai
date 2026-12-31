@@ -406,6 +406,21 @@ The agent calls `POST /api/v1/nodes/{name}/join` with the join token as its bear
 | `POST` | `/api/v1/projects/{name}/recovery/takeover` | Override the release gate for a Node that will not report back (admin only; `caractl takeover`) |
 | `GET` | `/api/v1/projects/{name}/recovery/takeover-audit` | List recorded takeovers of the Project (admin only; `caractl takeover-audit`) |
 
+### ProjectGroups
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `POST` | `/api/v1/projectgroups` | Create shared Project policy |
+| `GET` | `/api/v1/projectgroups` | List ProjectGroups |
+| `GET` | `/api/v1/projectgroups/{name}` | Get a ProjectGroup |
+| `PUT` | `/api/v1/projectgroups/{name}` | Replace policy, labels and annotations |
+| `DELETE` | `/api/v1/projectgroups/{name}` | Delete an unreferenced Group; otherwise 409 with reference count |
+
+Manage Groups with `caractl apply -f examples/projectgroup.yaml`,
+`caractl get projectgroups`, `caractl describe projectgroup core-system`, and
+`caractl delete projectgroup core-system`.
+`Project.spec.groupRef` is stored but policy resolution is not enabled yet.
+
 ### Overlay
 
 Requires cara-server to be configured with Headscale API credentials; otherwise these return a "not configured" error. Surfaced as `caractl overlay …`.

@@ -25,6 +25,7 @@ func main() {
 		{instance: &v1.Node{}, filename: "node.json", title: "Node"},
 		{instance: &v1.Project{}, filename: "project.json", title: "Project"},
 		{instance: &v1.Secret{}, filename: "secret.json", title: "Secret"},
+		{instance: &v1.ProjectGroup{}, filename: "projectgroup.json", title: "ProjectGroup"},
 	}
 
 	r := new(jsonschema.Reflector)
