@@ -72,7 +72,8 @@ func (r *DockerRuntime) Exec(ctx context.Context, containerID, user string, cmd 
 		}
 	case <-ctx.Done():
 		attached.Close()
-		<-copied
+		// Only waiting for the copy to stop: closing the stream is what ended it.
+		_ = <-copied
 		return ExecResult{}, fmt.Errorf("docker: wait for exec in %s: %w", containerID, ctx.Err())
 	}
 

@@ -79,12 +79,11 @@ type repoState struct {
 // overwrite each other, and a crash between saving the state and applying it
 // is repaired by the next change or Reconcile.
 type RepoHost struct {
-	mu      sync.Mutex
-	docker  repoDocker
-	chowner *Chowner
-	cfg     Config
-	logger  *zap.Logger
-	now     func() time.Time
+	mu     sync.Mutex
+	docker repoDocker
+	cfg    Config
+	logger *zap.Logger
+	now    func() time.Time
 }
 
 // NewRepoHost returns the repo host manager for this Node.
