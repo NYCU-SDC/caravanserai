@@ -17,6 +17,7 @@
 package token
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -38,16 +39,23 @@ import (
 	"go.uber.org/zap"
 )
 
+// tokenStore is what the handler needs: the tokens, and the ProjectGroup a CI
+// token is checked against when it is issued.
+type tokenStore interface {
+	store.APITokenStore
+	GetProjectGroup(ctx context.Context, name string) (*v1.ProjectGroup, error)
+}
+
 // Handler implements apiserver.RouteRegistrar for token endpoints.
 type Handler struct {
 	logger        *zap.Logger
-	store         store.APITokenStore
+	store         tokenStore
 	tracer        trace.Tracer
 	problemWriter *problem.HttpWriter
 }
 
 // NewHandler creates a token Handler.
-func NewHandler(logger *zap.Logger, s store.APITokenStore, pw *problem.HttpWriter) *Handler {
+func NewHandler(logger *zap.Logger, s tokenStore, pw *problem.HttpWriter) *Handler {
 	return &Handler{
 		logger:        logger,
 		store:         s,
@@ -93,7 +101,7 @@ func (h *Handler) createToken(w http.ResponseWriter, r *http.Request) {
 	}
 	if !req.Kind.Valid() {
 		h.problemWriter.WriteError(ctx, w,
-			handlerutil.NewValidationError("kind", req.Kind, `kind must be "node" or "user"`), logger)
+			handlerutil.NewValidationError("kind", req.Kind, `kind must be "node", "user" or "ci"`), logger)
 		return
 	}
 	if err := v1.ValidateName(req.Name); err != nil {
@@ -106,13 +114,18 @@ func (h *Handler) createToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := h.validateProjectGroup(ctx, req); err != nil {
+		h.problemWriter.WriteError(ctx, w, err, logger)
+		return
+	}
+
 	token, err := auth.NewToken()
 	if err != nil {
 		logger.Error("Failed to generate a token", zap.Error(err))
 		h.problemWriter.WriteError(ctx, w, err, logger)
 		return
 	}
-	issued, err := h.store.CreateAPIToken(ctx, req.Kind, req.Name, auth.HashToken(token), caller.String())
+	issued, err := h.store.CreateAPIToken(ctx, req, auth.HashToken(token), caller.String())
 	if err != nil {
 		logger.Error("CreateAPIToken failed", zap.Error(err))
 		h.problemWriter.WriteError(ctx, w, err, logger)
@@ -121,6 +134,25 @@ func (h *Handler) createToken(w http.ResponseWriter, r *http.Request) {
 	logger.Info("Issued an API token", zap.Int64("id", issued.ID),
 		zap.String("principal", string(issued.Kind)+":"+issued.Name), zap.String("by", caller.String()))
 	handlerutil.WriteJSONResponse(w, http.StatusCreated, v1.APITokenCreated{APIToken: issued, Token: token})
+}
+
+// validateProjectGroup checks that a CI token names an existing ProjectGroup,
+// and that no other kind names one and so looks limited when it is not.
+func (h *Handler) validateProjectGroup(ctx context.Context, req v1.APITokenRequest) error {
+	if req.Kind != v1.APITokenKindCI {
+		if req.ProjectGroup != "" {
+			return handlerutil.NewValidationError("projectGroup", req.ProjectGroup, "only a ci token is limited to a ProjectGroup")
+		}
+		return nil
+	}
+	if req.ProjectGroup == "" {
+		return handlerutil.NewValidationError("projectGroup", nil, "a ci token needs the ProjectGroup it may deploy to")
+	}
+	_, err := h.store.GetProjectGroup(ctx, req.ProjectGroup)
+	if errors.Is(err, store.ErrNotFound) {
+		return handlerutil.NewValidationError("projectGroup", req.ProjectGroup, "no such ProjectGroup")
+	}
+	return err
 }
 
 func (h *Handler) listTokens(w http.ResponseWriter, r *http.Request) {

@@ -368,7 +368,7 @@ Admin only. Surfaced as `caractl token …`.
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `POST` | `/api/v1/tokens` | Issue a token (body: `{kind: node\|user, name}`). The response is the only time the token is shown; the server keeps its SHA-256 hash |
+| `POST` | `/api/v1/tokens` | Issue a token (body: `{kind: node\|user\|ci, name, projectGroup}`; `projectGroup` is for `ci` only). A `ci` token may only create, read, update and delete the Projects of that Group, and may not deploy one that uses a Secret. The response is the only time the token is shown; the server keeps its SHA-256 hash |
 | `GET` | `/api/v1/tokens` | List tokens, without the tokens themselves |
 | `DELETE` | `/api/v1/tokens/{id}` | Revoke a token; its next request gets 401 |
 | `POST` | `/api/v1/nodes/{name}/join-tokens` | Issue a one-time join token for the Node (body: `{ttl}`, a Go duration, default `1h`, at most `168h`). Shown once. `caractl node token create <name> [--ttl]` |

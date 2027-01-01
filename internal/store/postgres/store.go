@@ -2442,22 +2442,22 @@ func (s *Store) ListTakeoverAudit(ctx context.Context, name string) ([]v1.Takeov
 // APIToken
 // ============================================================
 
-const apiTokenColumns = `id, kind, name, created_by, created_at, revoked_at`
+const apiTokenColumns = `id, kind, name, project_group, created_by, created_at, revoked_at`
 
 func scanAPIToken(row pgx.Row) (v1.APIToken, error) {
 	var t v1.APIToken
-	err := row.Scan(&t.ID, &t.Kind, &t.Name, &t.CreatedBy, &t.CreatedAt, &t.RevokedAt)
+	err := row.Scan(&t.ID, &t.Kind, &t.Name, &t.ProjectGroup, &t.CreatedBy, &t.CreatedAt, &t.RevokedAt)
 	return t, err
 }
 
 // CreateAPIToken implements store.APITokenStore.
-func (s *Store) CreateAPIToken(ctx context.Context, kind v1.APITokenKind, name, tokenHash, createdBy string) (v1.APIToken, error) {
+func (s *Store) CreateAPIToken(ctx context.Context, req v1.APITokenRequest, tokenHash, createdBy string) (v1.APIToken, error) {
 	t, err := scanAPIToken(s.pool.QueryRow(ctx, `
-		INSERT INTO api_tokens (kind, name, token_hash, created_by, created_at)
-		VALUES ($1, $2, $3, $4, $5)
-		RETURNING `+apiTokenColumns, kind, name, tokenHash, createdBy, time.Now().UTC()))
+		INSERT INTO api_tokens (kind, name, project_group, token_hash, created_by, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6)
+		RETURNING `+apiTokenColumns, req.Kind, req.Name, req.ProjectGroup, tokenHash, createdBy, time.Now().UTC()))
 	if err != nil {
-		return v1.APIToken{}, fmt.Errorf("postgres: create api token for %s:%s: %w", kind, name, err)
+		return v1.APIToken{}, fmt.Errorf("postgres: create api token for %s:%s: %w", req.Kind, req.Name, err)
 	}
 	return t, nil
 }

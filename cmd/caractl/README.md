@@ -18,6 +18,12 @@ Use a token of its own for the agent rather than the break-glass token, so it ca
 caractl token list -o json
 ```
 
+For a CI pipeline, issue a `ci` token. It may only deploy, read and delete the Projects of one ProjectGroup, and it may not deploy a Project that uses a Secret, because the deployed image could print it. Everything else answers 403, including another Group's Projects:
+
+```bash
+(umask 077 && caractl token create ci shop-preview --group shop > shop-preview.token)
+```
+
 **Output.** Parse `-o json`; the table is for people and may change. `-o json` works on `get`, `apply`, `explain` and `token list`; `describe` is for people only. Data goes to stdout. Errors go to stderr, prefixed with `Error: `. Progress lines from `wait` and `apply --wait` also go to stderr.
 
 **Exit codes.**
