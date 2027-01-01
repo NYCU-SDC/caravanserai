@@ -324,7 +324,7 @@ func describeProject(w io.Writer, project *v1.Project) {
 		}
 	}
 
-	// Group membership is stored explicitly, even before policy resolution is enabled.
+	// Group membership, and which version of its policy admission applied.
 	printField(w, "  Group", stringOrNone(project.Spec.GroupRef))
 	printField(w, "  Group Resource Version", stringOrNone(project.Annotations[v1.AnnotationGroupResourceVersion]))
 
