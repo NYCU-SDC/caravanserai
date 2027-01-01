@@ -1,6 +1,7 @@
 package v1
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"time"
@@ -27,6 +28,28 @@ func ValidateProjectGroupSpec(spec ProjectGroupSpec) error {
 		duration, err := time.ParseDuration(ttl)
 		if err != nil || duration <= 0 {
 			return fmt.Errorf("spec.lifecycle.ttlByEnvironment[%q] must be a positive duration", environment)
+		}
+	}
+	return nil
+}
+
+// ErrInvalidProjectGroup identifies a policy or immutable membership violation.
+var ErrInvalidProjectGroup = errors.New("invalid ProjectGroup")
+
+// CheckProjectGroupIdentity prevents an update from changing hostname identity.
+// Ungrouped Projects may still change their environment and variant labels.
+func CheckProjectGroupIdentity(current, next *Project) error {
+	if current.Spec.GroupRef == "" && next.Spec.GroupRef == "" {
+		return nil
+	}
+	if current.Spec.GroupRef != next.Spec.GroupRef {
+		return fmt.Errorf("%w: spec.groupRef cannot be added, removed or changed after creation", ErrInvalidProjectGroup)
+	}
+	for _, key := range []string{LabelEnvironment, LabelVariant} {
+		oldValue, oldSet := current.Labels[key]
+		newValue, newSet := next.Labels[key]
+		if oldValue != newValue || oldSet != newSet {
+			return fmt.Errorf("%w: metadata.labels[%q] cannot change after creation", ErrInvalidProjectGroup, key)
 		}
 	}
 	return nil

@@ -137,8 +137,8 @@ func (rt *RouteTable) Routes() map[string]string {
 //   - If host contains a dot → use as-is (e.g. "blog.example.com")
 //   - If host does not contain a dot → assemble as "{host}.{projectName}.local"
 //
-// A future ticket (CARA-17) will implement the full PRD rule:
-// {host}.{environment}.{baseDomain}.
+// Group admission writes {host-or-ingress-name}.{variant}.{baseDomain} before
+// persistence, so the Agent handles grouped hosts as complete names.
 func ResolveHost(host, projectName string) string {
 	return v1.ResolveIngressHost(host, projectName)
 }
