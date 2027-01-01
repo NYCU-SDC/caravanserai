@@ -72,6 +72,9 @@ func (c *Config) Validate() error {
 	if c.RunningGracePeriod < 0 {
 		return errors.New("running_grace_period must not be negative")
 	}
+	if err := c.validateDNS(); err != nil {
+		return err
+	}
 	return c.validateLease()
 }
 

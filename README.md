@@ -291,6 +291,8 @@ The file is the one named by `--config` or `CARA_CONFIG`, and a named file that 
 | `grace_expired_release` | `GRACE_EXPIRED_RELEASE` | `false` | Move Projects off a node that stayed NotReady past the grace period, with no proof it stopped; a partitioned node keeps its copy running until it reconnects. A Project with a Managed volume moves only once it has a committed backup, and restores from it; one with `spec.backup.disabled` or `spec.overlap: Forbid` never moves on the grace period |
 | `default_backup_interval` | `DEFAULT_BACKUP_INTERVAL` | `24h` | Backup interval a Project with a Managed volume and no `spec.backup` gets when it is created or updated |
 | `headscale_user` | `HEADSCALE_USER` | `cara-node` | Headscale user new pre-auth keys are created under |
+| `dns_records_file` | `DNS_RECORDS_FILE` | _(optional)_ | Headscale extra records file to publish Project hostnames in. See [Opening a Project by its hostname](#opening-a-project-by-its-hostname) |
+| `dns_base_domain` | `DNS_BASE_DOMAIN` | _(none)_ | Publish only hostnames below this domain. Required with `dns_records_file` |
 | `postgres_differential_image` | `POSTGRES_DIFFERENTIAL_IMAGE` | `ghcr.io/nycu-sdc/cara-postgres:16` | Image a `PostgresDifferential` volume's service must use. Set it where the published image cannot be pulled, or to a `16-<run>.<attempt>` tag to keep every Node on one content; manifests then name the same reference |
 
 ### cara-agent
@@ -616,6 +618,37 @@ transport that cannot reach the overlay once overlay is requested.
 | Pre-auth key file | `--preauth-key-file` | `HEADSCALE_PREAUTH_KEY_FILE` / `preauth_key_file` | Path to a file holding the key; the key is never logged |
 | Overlay hostname | `--overlay-hostname` | `OVERLAY_HOSTNAME` / `overlay_hostname` | Optional; defaults to `cara-server` |
 | Overlay state dir | `--overlay-state-dir` | `OVERLAY_STATE_DIR` / `overlay_state_dir` | Optional; defaults to a `cara-server`-specific dir. Set this when running server and agent on the same host so their tsnet state does not collide |
+
+#### Opening a Project by its hostname
+
+With these settings a device on the overlay opens a Project at
+`http://<ingress host>/`, and the name follows the Project when it moves to
+another Node. cara-server writes the names to a file, Headscale reads the file
+and pushes them to every device, and each name points at the overlay IP of the
+Node the Project runs on.
+
+1. Create the file before Headscale starts; Headscale refuses to start without
+   it. Put it in a directory both programs can use:
+
+   ```bash
+   sudo mkdir -p /var/lib/cara-server/dns
+   echo '[]' | sudo tee /var/lib/cara-server/dns/extra-records.json
+   ```
+
+2. In the Headscale config, remove `dns.extra_records`, keep `magic_dns: true`
+   and set `dns.extra_records_path` to that file. If Headscale runs in a
+   container, mount the directory, not the file: cara-server replaces the file,
+   and a mounted file would keep showing the old one.
+3. Give cara-server the same file and a domain:
+
+   ```bash
+   DNS_RECORDS_FILE=/var/lib/cara-server/dns/extra-records.json
+   DNS_BASE_DOMAIN=sdc.example
+   ```
+
+Only Internal ingresses with a full hostname below `dns_base_domain` are
+published. The names override public DNS on every overlay device, so use a domain
+you own. A Node needs to have joined the overlay. Hostnames are HTTP only.
 
 ### Docker resource naming
 

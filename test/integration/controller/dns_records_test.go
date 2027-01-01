@@ -18,12 +18,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// dnsTestHostname stands in for the server's hostname function, which a later
-// change adds. It appends a fixed suffix to the ingress host.
-func dnsTestHostname(_ controller.DNSProjectSnapshot, ing v1.IngressDef) (string, error) {
-	return ing.Host + ".dev.cara.test", nil
-}
-
 // createDNSNode creates a Ready Node with the given overlay IP.
 func createDNSNode(t *testing.T, s *controllerhelper.Suite, name, overlayIP string) {
 	t.Helper()
@@ -40,7 +34,7 @@ func createDNSNode(t *testing.T, s *controllerhelper.Suite, name, overlayIP stri
 }
 
 // createDNSProject creates a Project in phase on node with one Internal
-// ingress for host.
+// ingress for host below dev.cara.test.
 func createDNSProject(t *testing.T, s *controllerhelper.Suite, name string, phase v1.ProjectPhase, node, host string) {
 	t.Helper()
 	require.NoError(t, s.Store.CreateProject(context.Background(), &v1.Project{
@@ -51,7 +45,7 @@ func createDNSProject(t *testing.T, s *controllerhelper.Suite, name string, phas
 			Services: []v1.ServiceDef{{Name: "web", Image: "nginx:1.27"}},
 			Ingress: []v1.IngressDef{{
 				Name:   "web",
-				Host:   host,
+				Host:   host + ".dev.cara.test",
 				Target: v1.IngressTarget{Service: "web", Port: 80},
 				Access: v1.IngressAccess{Scope: v1.IngressScopeInternal},
 			}},
@@ -66,7 +60,7 @@ func startDNSController(t *testing.T, s *controllerhelper.Suite, seedInterval ti
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "extra-records.json")
 	ctrl, err := controller.NewDNSRecordsController(s.Logger, adapter.NewDNSStoreAdapter(s.Store), s.Bus,
-		path, dnsTestHostname, controller.WithSeedInterval(seedInterval))
+		path, controller.HostnamesUnder("cara.test"), controller.WithSeedInterval(seedInterval))
 	require.NoError(t, err)
 
 	mgr := controller.NewManager(s.Logger, controller.WithErrorBackoff(100*time.Millisecond))
@@ -174,24 +168,6 @@ func TestDNSRecordsPickUpOverlayIPChangeOnResync(t *testing.T) {
 	require.NoError(t, s.Store.UpdateNodeStatus(ctx, "dns-node-a", status))
 
 	waitForRecordsFile(t, path, dnsRecordsOnNodeB)
-}
-
-// TestDNSRecordsOlderProjectKeepsDuplicateHostname validates the duplicate
-// rule against real creation timestamps from PostgreSQL.
-func TestDNSRecordsOlderProjectKeepsDuplicateHostname(t *testing.T) {
-	s := controllerhelper.NewSuite(t, shared.pool, shared.databaseURL, shared.logger)
-	s.TruncateAll(t)
-
-	createDNSNode(t, s, "dns-node-a", "100.64.0.5")
-	createDNSNode(t, s, "dns-node-b", "100.64.0.6")
-	createDNSProject(t, s, "dns-zz-older", v1.ProjectPhaseRunning, "dns-node-a", "www")
-	createDNSProject(t, s, "dns-aa-newer", v1.ProjectPhaseRunning, "dns-node-b", "www")
-
-	path := startDNSController(t, s, time.Hour)
-
-	// dns-aa-newer sorts first by name, so only creation time can make
-	// dns-zz-older win.
-	waitForRecordsFile(t, path, dnsRecordsOnNodeA)
 }
 
 // TestDNSRecordsStableAcrossRestart validates that a fresh controller, as

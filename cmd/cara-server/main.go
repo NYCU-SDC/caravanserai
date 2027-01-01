@@ -249,6 +249,16 @@ func main() {
 	ctrlManager := controller.NewManager(logger)
 
 	ctrlManager.Add(controller.NewNodeHealthController(logger, nodeAdapter, eventBus))
+	if cfg.DNSRecordsFile != "" {
+		dnsController, err := controller.NewDNSRecordsController(logger, adapter.NewDNSStoreAdapter(pgStore), eventBus,
+			cfg.DNSRecordsFile, controller.HostnamesUnder(cfg.DNSBaseDomain))
+		if err != nil {
+			logger.Fatal("Cannot set up DNS records", zap.Error(err))
+		}
+		ctrlManager.Add(dnsController)
+		logger.Info("Publishing Project hostnames to Headscale",
+			zap.String("path", cfg.DNSRecordsFile), zap.String("base_domain", cfg.DNSBaseDomain))
+	}
 	ctrlManager.Add(controller.NewProjectSchedulerController(logger,
 		projectAdapter,
 		adapter.NewNodeReadyAdapter(pgStore),

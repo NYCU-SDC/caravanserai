@@ -304,3 +304,45 @@ func onNode(p DNSProjectSnapshot, node string) DNSProjectSnapshot {
 	p.NodeRef = node
 	return p
 }
+
+func TestHostnamesUnder(t *testing.T) {
+	hostname := HostnamesUnder("sdc.test")
+	project := DNSProjectSnapshot{Name: "blog"}
+
+	tests := []struct {
+		name string
+		host string
+		want string // empty means the host is not published
+	}{
+		{name: "host written by ProjectGroup admission", host: "web.pr-45.core.sdc.test", want: "web.pr-45.core.sdc.test"},
+		{name: "full host set by hand", host: "blog.sdc.test", want: "blog.sdc.test"},
+		{name: "public name must not be taken over", host: "github.com"},
+		{name: "lookalike suffix", host: "web.evil-sdc.test"},
+		{name: "the base domain itself", host: "sdc.test"},
+		{name: "short host stays project-local", host: "web"},
+		{name: "empty host stays project-local", host: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := hostname(project, v1.IngressDef{Name: "web", Host: tt.host})
+			if tt.want == "" {
+				assert.ErrorIs(t, err, ErrHostOutsideBaseDomain)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+// The file is rebuilt every 30 seconds, so a warning per unpublished host would
+// fill the log of a healthy server.
+func TestBuildDNSRecords_OutsideBaseDomainIsNotAWarning(t *testing.T) {
+	core, logs := observer.New(zapcore.WarnLevel)
+	p := onNode(dnsProject("blog", v1.ProjectPhaseRunning, 0, "web", "blog.sdc.test"), "node-a")
+
+	got := buildDNSRecords(zap.New(core), []DNSProjectSnapshot{p}, map[string]string{"node-a": "100.64.0.5"}, HostnamesUnder("sdc.test"))
+
+	assert.Equal(t, []DNSRecord{{Name: "blog.sdc.test", Type: "A", Value: "100.64.0.5"}}, got)
+	assert.Zero(t, logs.Len())
+}

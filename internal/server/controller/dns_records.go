@@ -2,6 +2,7 @@ package controller
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/netip"
 	"slices"
@@ -51,13 +52,33 @@ type DNSProjectSnapshot struct {
 }
 
 // HostnameFunc returns the full hostname for one ingress of a Project. It
-// returns an error when the ingress has no valid hostname (for example an
-// empty host, or a name outside the configured base domain). The DNS
+// returns an error when the ingress has no hostname to publish. The DNS
 // controller skips such an ingress instead of failing the whole file.
-//
-// cara-server computes the hostname in exactly one function, so that the DNS
-// record name and the Traefik Host rule can never disagree.
 type HostnameFunc func(project DNSProjectSnapshot, ingress v1.IngressDef) (string, error)
+
+// ErrHostOutsideBaseDomain means the ingress is fine but its hostname is not
+// one cara-server publishes.
+var ErrHostOutsideBaseDomain = errors.New("hostname is outside the DNS base domain")
+
+// HostnamesUnder returns the HostnameFunc cara-server uses. The name is the one
+// the Agent routes (v1.ResolveIngressHost), so a record never names a host its
+// Node does not serve.
+//
+// Only names below baseDomain are published. Headscale hands the records to
+// every device on the overlay, where they override public DNS: without the
+// limit, a Project whose ingress host is "github.com" would take over that name
+// for everyone. It also leaves out "{host}.{project}.local" names, which are
+// not meant for DNS.
+func HostnamesUnder(baseDomain string) HostnameFunc {
+	suffix := "." + baseDomain
+	return func(project DNSProjectSnapshot, ingress v1.IngressDef) (string, error) {
+		host := v1.ResolveIngressHost(ingress.Host, project.Name)
+		if !strings.HasSuffix(host, suffix) {
+			return "", fmt.Errorf("%w: %q is not below %q", ErrHostOutsideBaseDomain, host, baseDomain)
+		}
+		return host, nil
+	}
+}
 
 // buildDNSRecords turns Projects and Node overlay IPs into the sorted list of
 // records to publish. nodeIPs maps a Node name to its overlay IP.
@@ -159,6 +180,12 @@ func ingressHostname(log *zap.Logger, p DNSProjectSnapshot, ing v1.IngressDef, h
 		return "", false
 	}
 	name, err := hostname(p, ing)
+	if errors.Is(err, ErrHostOutsideBaseDomain) {
+		// Normal for a Project that does not want a published name. A warning
+		// would repeat on every rebuild.
+		log.Debug("DNS: not publishing ingress", zap.String("ingress", ing.Name), zap.Error(err))
+		return "", false
+	}
 	if err != nil {
 		log.Warn("DNS: ingress has no valid hostname, skipping",
 			zap.String("ingress", ing.Name),

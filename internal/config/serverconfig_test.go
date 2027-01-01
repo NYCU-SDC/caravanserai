@@ -222,3 +222,33 @@ func TestServerConfig_ResolvedServerID(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotEmpty(t, got, "falls back to the hostname")
 }
+
+func TestServerFromEnvLoadsDNSFields(t *testing.T) {
+	t.Setenv("DNS_RECORDS_FILE", "/var/lib/cara-server/dns/extra-records.json")
+	t.Setenv("DNS_BASE_DOMAIN", "sdc.test")
+
+	got, err := FromEnv(&Config{}, NewConfigLogger())
+	require.NoError(t, err)
+	assert.Equal(t, "/var/lib/cara-server/dns/extra-records.json", got.DNSRecordsFile)
+	assert.Equal(t, "sdc.test", got.DNSBaseDomain)
+}
+
+func TestServerConfig_Validate_DNS(t *testing.T) {
+	tests := []struct {
+		name, file, domain string
+		wantErr            bool
+	}{
+		{name: "off"},
+		{name: "on", file: "/dns/records.json", domain: "sdc.test"},
+		{name: "file without a limit", file: "/dns/records.json", wantErr: true},
+		{name: "domain without a file", domain: "sdc.test", wantErr: true},
+		{name: "leading dot would match nothing", file: "/dns/records.json", domain: ".sdc.test", wantErr: true},
+		{name: "upper case would match nothing", file: "/dns/records.json", domain: "SDC.test", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := Config{DatabaseURL: "postgres://localhost/cara", DNSRecordsFile: tt.file, DNSBaseDomain: tt.domain}
+			assert.Equal(t, tt.wantErr, cfg.Validate() != nil)
+		})
+	}
+}

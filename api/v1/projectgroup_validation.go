@@ -10,12 +10,17 @@ const projectGroupDomainPattern = `^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9
 
 var projectGroupDomainRegexp = regexp.MustCompile(projectGroupDomainPattern)
 
+// ValidDomain reports whether domain is a lowercase DNS domain.
+func ValidDomain(domain string) bool {
+	return len(domain) <= 253 && projectGroupDomainRegexp.MatchString(domain)
+}
+
 // ValidateProjectGroupSpec rejects policy that cannot produce valid hostnames or TTLs.
 func ValidateProjectGroupSpec(spec ProjectGroupSpec) error {
 	if spec.BaseDomain == "" || len(spec.BaseDomain) > 253 {
 		return fmt.Errorf("spec.baseDomain must contain between 1 and 253 characters")
 	}
-	if !projectGroupDomainRegexp.MatchString(spec.BaseDomain) {
+	if !ValidDomain(spec.BaseDomain) {
 		return fmt.Errorf("spec.baseDomain must be a lowercase DNS domain with labels of 1 to 63 characters")
 	}
 	switch spec.Defaults.IngressScope {
