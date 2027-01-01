@@ -1,7 +1,8 @@
 // Package internal_test checks the structure of the code base: which package
-// may import which, and that a Project's phase is never written without asking
-// the transition table first. Both held by review alone before; a rule that a
-// test can enforce does not have to be remembered.
+// may import which, that a Project's phase is never written without asking the
+// transition table first, and that the guides name only files that exist. All
+// held by review alone before; a rule that a test can enforce does not have to
+// be remembered.
 package internal_test
 
 import (
@@ -9,8 +10,10 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -271,4 +274,57 @@ func TestPhaseWritesAskTheTransitionTable(t *testing.T) {
 			t.Errorf("%s:%d writes a Project phase without calling v1.PhaseTransitionAllowed first (ADR-0016)", file, line)
 		}
 	})
+}
+
+var (
+	docPath = regexp.MustCompile("(?:^|[\\s`(\"])((?:\\./)?(?:api|cmd|deploy|docs|examples|internal|schemas|scripts|test|\\.agents|\\.claude|\\.github|\\.opencode)/[\\w./-]*)")
+	docMake = regexp.MustCompile(`(?m)(?:^|` + "`" + `)make ([a-z][a-z-]*)`)
+	target  = regexp.MustCompile(`(?m)^([a-z][a-z-]*):`)
+)
+
+// docReferences returns the repository paths and make targets a document names.
+func docReferences(text string) (paths, targets []string) {
+	for _, m := range docPath.FindAllStringSubmatch(text, -1) {
+		paths = append(paths, strings.TrimRight(m[1], "./"))
+	}
+	for _, m := range docMake.FindAllStringSubmatch(text, -1) {
+		targets = append(targets, m[1])
+	}
+	return paths, targets
+}
+
+func TestDocReferences(t *testing.T) {
+	paths, targets := docReferences("see `docs/design/`, [x](docs/a.md) and ./scripts/run.sh.\n" +
+		"`internal/store/<kind>.go` or path/to/file.go\n```\nmake dev-up  # note\n```\n`make test`, make sure")
+	assert.Equal(t, []string{"docs/design", "docs/a.md", "./scripts/run.sh", "internal/store"}, paths)
+	assert.Equal(t, []string{"dev-up", "test"}, targets)
+}
+
+// The guides steer people and coding agents alike, and nobody notices a stale
+// one until it has sent somebody the wrong way.
+func TestGuidesNameOnlyWhatExists(t *testing.T) {
+	root := ".."
+	makefile, err := os.ReadFile(filepath.Join(root, "Makefile"))
+	require.NoError(t, err)
+	known := map[string]bool{}
+	for _, m := range target.FindAllStringSubmatch(string(makefile), -1) {
+		known[m[1]] = true
+	}
+
+	guides, err := filepath.Glob(filepath.Join(root, ".agents/skills/*/*.md"))
+	require.NoError(t, err)
+	require.NotEmpty(t, guides)
+	guides = append(guides, filepath.Join(root, "AGENTS.md"), filepath.Join(root, "ARCHITECTURE.md"))
+	for _, guide := range guides {
+		text, err := os.ReadFile(guide)
+		require.NoError(t, err)
+		paths, targets := docReferences(string(text))
+		for _, p := range paths {
+			_, err := os.Stat(filepath.Join(root, p))
+			assert.NoError(t, err, "%s names %s", guide, p)
+		}
+		for _, name := range targets {
+			assert.True(t, known[name], "%s names make %s, which the Makefile does not have", guide, name)
+		}
+	}
 }

@@ -1,173 +1,44 @@
-# AGENTS.md — Caravanserai
+# Caravanserai (cara)
 
-## Project Overview
+A lightweight container platform for Docker Compose-style workloads on machines that sit in different networks and share no storage. One Go module, three binaries: `cara-server` (API and controllers), `cara-agent` (one per Node, drives Docker), `caractl` (CLI).
 
-Caravanserai is a lightweight container orchestration platform (PaaS) for Docker
-Compose workloads. Kubernetes-inspired but designed for heterogeneous,
-cross-network environments with no shared storage. Three Go binaries from one
-module (`NYCU-SDC/caravanserai`): `cara-server` (control-plane API + controller
-manager), `cara-agent` (per-node Docker reconciler), `caractl` (CLI client).
+Before changing code, read [ARCHITECTURE.md](ARCHITECTURE.md): which package owns what, how a Project moves through its phases, and the rules that hold it together. [README.md](README.md) covers use: configuration, API routes, manifests.
 
-## Build & Run
+## Check your change
 
 ```bash
-make build                    # Build all 3 binaries to bin/
-make run-server               # Build + run cara-server
-make run-agent                # Build + run cara-agent
-make dev-server               # Start PostgreSQL + build + run cara-server
-make prepare                  # go mod download
+make test               # unit tests, including the structure rules
+make lint               # the golangci-lint version CI runs
+make test-integration   # needs Docker; starts its own PostgreSQL
+make schemas            # after changing api/v1; CI fails when schemas/ is stale
 ```
 
-## Testing
+Some changes need more than that before they merge. Put the result in the PR.
 
-```bash
-# Unit tests
-make test                     # go test -cover ./...
-make lint                     # golangci-lint, the same version CI runs
+| The change touches | Also run |
+|---|---|
+| containers, volumes, or what the agent does with them | the matching script in `scripts/e2e/` (one machine, disposable Docker) |
+| agent start, restart or enrolment; recovery or relocation; backup or restore; authentication | the matching scenario in `test/vm/` (real hosts, see [its README](test/vm/README.md)), or say in the PR why none applies |
+| the `cara-postgres` image | `make test-cara-postgres-image` and `scripts/e2e/postgres-differential.sh` |
 
-# Integration tests (requires Docker — spins up a disposable PostgreSQL)
-make test-integration         # go test -v -tags e2e -timeout 120s ./test/integration/...
-make test-integration VERBOSE=1  # With verbose infrastructure logging
+`internal/architecture_test.go` fails when a package imports one it must not, when a Project's phase is written without asking the transition table, or when these documents name a file that does not exist. Fix the code or the document. Changing a rule is a design decision: explain it in the PR.
 
-# Run a single test by name
-go test -v -run TestNodeCRUD ./test/integration/... -tags e2e -timeout 120s
+## Conventions the tools do not check
 
-# Run tests for a specific package
-go test -v ./internal/store/postgres/...
-```
+- Imports: standard library, then this module, then third party, separated by blank lines. `v1` is `api/v1`; `pgstore` is `internal/store/postgres`.
+- Errors: wrap with lowercase context, `fmt.Errorf("postgres: get node %q: %w", name, err)`. Use a sentinel when callers only ask which error it is, and a type when they need its data. 5xx responses never carry internal detail.
+- Logging: `*zap.Logger`, passed as the first constructor argument.
+- Interfaces: a controller declares the narrow interface it needs next to its own code, and `internal/server/adapter` implements it. Handlers take the interfaces in `internal/store/interface.go`.
+- Files: new code for a resource or topic gets its own file. `store.go`, `loop.go` and the project `handler.go` are already where everybody's PRs collide.
+- Migrations: numbers are unique across open PRs, not only on `main`. Two files with the same number stop the server from starting.
+- Comments say why, not what.
 
-Integration tests use `//go:build e2e` and require `-tags e2e` to compile.
+## Commits and pull requests
 
-`internal/architecture_test.go` runs with the unit tests. It fails when a package
-imports one it must not, or when code writes a Project's phase without calling
-`v1.PhaseTransitionAllowed` first. Fix the code, not the rule; changing a rule is
-a design decision and needs its own explanation in the PR.
+- Commits: `<type>: <what changes>`, with the ticket at the end when there is one, as in `fix: re-read a Scheduled Project before starting it (CARA-86)`. Types: feat, fix, refactor, test, docs, ci, chore.
+- Branches: `<type>/<ticket>-<short-name>`.
+- PRs follow `.github/PULL_REQUEST_TEMPLATE.md` and merge with a merge commit.
+- Update or delete the documents a change makes untrue in the same PR.
+- This repository is public: no real host names, addresses, accounts or tokens.
 
-## Dev Environment
-
-```bash
-make dev-up                   # Start PostgreSQL 16 via docker compose
-make dev-down                 # Stop PostgreSQL (preserves data)
-make dev-reset                # Wipe data volume + restart PostgreSQL
-make dev-logs                 # Tail PostgreSQL logs
-```
-
-The `.env` file at the root configures `DATABASE_URL` and `DEBUG=true`.
-
-## Where to Find Context
-
-### Notion (via MCP)
-
-When a Notion MCP server is available, search for **"Caravanserai"** to find
-project documentation. Key pages:
-
-| Page | Content |
-|------|---------|
-| **Caravanserai Project** | PRD — full product vision, resource YAML specs (Node, Project, DeploymentGroup, Secret, NotificationChannel), design constraints, and long-term roadmap |
-| **Caravanserai 專案結構 & MVP 規格** | MVP scope — directory layout, initial Node/Project YAML specs, what is deferred vs. included, and the difference from the PRD |
-| **Control Loop / Reconciliation 模型** | Tech spec — how the Controller/Manager/Reconcile pattern works, comparison with Kubernetes controller-runtime, data flow diagrams |
-| **Caravanserai 啟用流程** | Tech spec — how nodes join the cluster via Headscale/tsnet, zero-trust registration, Master-side identity verification |
-| **Caravanserai Master 災難復原機制** | Tech spec — cold-standby resurrection via Object Storage, backup strategy (WAL-G), split-brain prevention, network re-convergence |
-
-Use these pages to understand **why** design decisions were made before
-proposing changes.
-
-### In-repo Resources
-
-| Location | What you'll find |
-|----------|-----------------|
-| `README.md` | Architecture diagram, API reference (all REST endpoints), project lifecycle, Docker naming conventions, configuration tables |
-| `docs/design/` | Design docs for cross-cutting features. Currently: [`headscale-overlay.md`](docs/design/headscale-overlay.md) (CARA-47 epic — Headscale-based overlay networking for agents behind NAT) |
-| `examples/` | Sample YAML manifests (`nginx-project.yaml`, `multi-service.yaml`) for testing deployments |
-| `.github/PULL_REQUEST_TEMPLATE.md` | PR format — types: Feature / Fix / Docs / Refactor / CI / Test / Chore |
-| `.opencode/skills/dev-environment/` | Step-by-step guide to start the full dev stack (PostgreSQL + cara-server + cara-agent), including background-process mode for LLM agents |
-| `.opencode/skills/e2e-testing/` | How to run integration tests and manual full-stack E2E verification with real Docker containers |
-
-### Key Source Files
-
-| File | Purpose |
-|------|---------|
-| `api/v1/` | Shared API types (Kubernetes-style: TypeMeta, ObjectMeta, Spec, Status) |
-| `internal/store/interface.go` | Store contract + sentinel errors (`ErrNotFound`, `ErrAlreadyExists`) |
-| `internal/server/controller/controller.go` | `Controller` and `Seeder` interfaces — the core reconciliation contract |
-| `internal/server/controller/manager.go` | Controller Manager — work-queue, worker pools, error-backoff requeue |
-| `internal/server/agentdialer/dialer.go` | Single point of resolution for server→agent HTTP calls. It resolves the stored node agent address and supports injected transports for future Headscale/tsnet overlay work. Every call site (the logs and port-forward proxy in `internal/server/handler/agentproxy`, node probe, future exec) MUST use this instead of building URLs from raw Node status fields: it also signs each request, and agents refuse unsigned ones (CARA-139, `internal/agentauth`) |
-| `internal/event/bus.go` | In-process event bus for inter-component signaling |
-
-## Code Style
-
-Follow standard Go best practices. The project-specific conventions worth noting:
-
-### Imports
-
-Three groups separated by blank lines: (1) stdlib, (2) internal module, (3) external.
-
-```go
-import (
-    "encoding/json"
-    "net/http"
-
-    v1 "NYCU-SDC/caravanserai/api/v1"
-    "NYCU-SDC/caravanserai/internal/store"
-
-    "go.uber.org/zap"
-)
-```
-
-Standard aliases: `v1` for `api/v1`, `pgstore` for `store/postgres`,
-`nodehandler`/`projecthandler` for handler packages.
-
-### Error Handling
-
-- Wrap errors with `fmt.Errorf("context: %w", err)` using lowercase, colon-separated prefixes
-- Define sentinel errors as `var ErrXxx = errors.New(...)` in the package that owns them
-- Check sentinels with `errors.Is(err, store.ErrNotFound)`
-- HTTP responses: descriptive messages for 4xx, generic `"internal server error"` for 5xx
-- Explicitly discard errors with `_ =` (e.g., `_ = resp.Body.Close()`)
-- No custom error types — use sentinel vars + `fmt.Errorf` wrapping only
-
-```go
-return nil, fmt.Errorf("postgres: get node %q: %w", name, err)
-```
-
-### Logging
-
-- Use `*zap.Logger` exclusively (never SugaredLogger)
-- Logger is the first parameter in constructors: `NewHandler(logger *zap.Logger, ...)`
-- Use typed field constructors: `zap.String()`, `zap.Error()`, `zap.Duration()`, etc.
-- Create sub-loggers with `.With()` for scoped context
-- Levels: Debug (routine), Info (state changes), Warn (recoverable), Error (retryable failures), Fatal (startup only)
-
-### Interfaces
-
-- **Consumer-side** narrow interfaces: each controller defines its own store interface
-  in the file where it is consumed
-- **Provider-side** broad interface in `store/interface.go`
-- Compile-time checks: `var _ store.Store = (*Store)(nil)`
-- Adapter structs in `cmd/` bridge broad implementations to narrow controller interfaces
-
-### Handler Pattern
-
-Each handler package (`handler/node/`, `handler/project/`) follows: package doc
-listing all routes, `Handler` struct with `logger` + narrow store interface,
-`NewHandler` constructor, `RegisterRoutes(mux, middleware)` method, private
-handler methods + `writeJSON`/`writeError` helpers.
-
-### Controller Pattern
-
-Kubernetes-inspired reconcile loop: struct with `logger`, narrow store
-interface(s), optional `*event.Bus`. `Name() string` returns kebab-case ID.
-`Reconcile(ctx, name) (Result, error)` is idempotent core logic. Optional
-`Seed(ctx, enqueue)` implements `Seeder` via event bus + periodic ticker.
-
-### Testing Conventions
-
-- Integration tests use `//go:build e2e` tag and `TestMain` with `dockertest`
-- Use `testify` — `require` for fatal, `assert` for non-fatal
-- Test helpers call `t.Helper()`; `zap.NewNop()` by default
-- Tests run against `httptest.NewServer` with real handlers and real PostgreSQL
-
-## PR Convention
-
-PR types: Feature / Fix / Docs / Refactor / CI / Test / Chore. Include purpose and
-link to issues. See `.github/PULL_REQUEST_TEMPLATE.md`.
+`ADR-NNNN` in comments refers to the maintainers' decision records, which are kept outside this repository. Ask the maintainer when the comment itself does not give the reason.

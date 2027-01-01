@@ -53,7 +53,7 @@ Pending ──(scheduler)──▶ Scheduled ──(agent)──▶ Running
 
 ## Prerequisites
 
-- Go 1.22+
+- Go, at least the version in `go.mod`
 - Docker (daemon accessible at `unix:///var/run/docker.sock` or via `DOCKER_HOST`)
 - PostgreSQL (for `cara-server`)
 
@@ -136,10 +136,14 @@ Issue a one-time join token for the Node, then start the agent with it:
 export CARA_TOKEN="$(cat break-glass-token)"
 (umask 077 && ./bin/caractl node token create my-node > my-node.join-token)
 
-SERVER_URL=http://localhost:8080 \
-NODE_NAME=my-node \
-JOIN_TOKEN_FILE=my-node.join-token \
-  ./bin/cara-agent
+cat > agent.yaml <<EOF
+server_url: http://localhost:8080
+node_name: my-node
+advertise_ip: 127.0.0.1        # an address of this machine that cara-server can reach
+data_root: $PWD/agent-data     # default: /var/lib/cara, which needs root
+join_token_file: my-node.join-token
+EOF
+./bin/cara-agent --config agent.yaml
 # Agent trades the join token for its Node token, registers itself, and begins
 # heartbeating and polling for work
 ```
