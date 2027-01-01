@@ -30,6 +30,11 @@ page() { srv "sudo docker exec vt-client wget -T 5 -qO- http://$HOST/" 2>/dev/nu
 opens() { [[ "$(page)" == hello-from-cara ]]; }
 client_online() { srv "sudo docker exec vt-client tailscale status" 2>/dev/null | grep -q node-a; }
 
+# Put back at the end, so the scenarios after this one start from the harness's setup.
+SAVED=/opt/cara-vmtest/before-node-join.env
+srv "sudo install -d ${SAVED%/*} && sudo cp -p /etc/cara/server.env $SAVED"
+for v in "$va" "$vb"; do vm "$v" "sudo install -d ${SAVED%/*} && sudo cp -p /etc/cara/agent.env $SAVED"; done
+
 log "--- J1: cara-server gets Headscale and the Nodes' object store; the Nodes get nothing"
 srv "sudo install -d $HS_DIR && sudo mkdir -p ${RECORDS%/*} && echo '[]' | sudo tee $RECORDS >/dev/null"
 git show "$sha:deploy/dev/headscale/config.yaml" |
@@ -134,5 +139,16 @@ expect "J6 each setting is there once" "" "$(settings "$va" | cut -d= -f1 | sort
 
 log "--- cleanup"
 ctl "delete project $P" >/dev/null
+deleted() { [[ -z "$(api "/api/v1/projects/$P" 2>/dev/null)" ]]; }
+wait_for 120 "$P deleted" deleted
+for node in node-a node-b; do
+	v=$(vm_for_node "$node")
+	ctl "node revoke $node" >/dev/null || true
+	vm "$v" "sudo apt-get purge -y -qq cara-agent >/dev/null 2>&1; sudo rm -rf /etc/cara /var/lib/cara"
+	install_package "$v" "$bin" cara-agent
+	vm "$v" "sudo mv $SAVED /etc/cara/agent.env"
+done
 srv "sudo docker logs vt-headscale" >"$VMTEST_OUT/logs/headscale.log" 2>&1
 srv "sudo docker rm -f vt-client vt-headscale >/dev/null 2>&1; sudo docker volume rm vt-headscale >/dev/null 2>&1" || true
+srv "sudo mv $SAVED /etc/cara/server.env && sudo systemctl restart cara-server"
+wait_for 90 "cara-server healthy" server_up
