@@ -82,3 +82,15 @@ func TestWaitForProject(t *testing.T) {
 		assert.Contains(t, err.Error(), "running 1")
 	})
 }
+
+// A second resource used to be dropped while apply reported success.
+func TestYAMLToJSONRefusesASecondResource(t *testing.T) {
+	_, err := yamlToJSON([]byte("kind: ProjectGroup\n---\nkind: Project\n"))
+	require.ErrorContains(t, err, "more than one resource")
+
+	for _, single := range []string{"kind: Project\n", "---\nkind: Project\n", "kind: Project\n---\n", `{"kind":"Project"}`} {
+		got, err := yamlToJSON([]byte(single))
+		require.NoError(t, err, single)
+		assert.JSONEq(t, `{"kind":"Project"}`, string(got), single)
+	}
+}

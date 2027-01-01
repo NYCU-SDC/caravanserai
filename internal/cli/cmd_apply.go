@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -101,12 +102,28 @@ func readManifest(filename string) ([]byte, error) {
 }
 
 // yamlToJSON converts a YAML (or JSON) document to canonical JSON bytes.
-// It accepts pure JSON as-is so users can also pass .json files.
+// It accepts pure JSON as-is so users can also pass .json files. A file with
+// more than one resource is an error: yaml.Unmarshal would read the first and
+// drop the rest, and apply would report success.
 func yamlToJSON(src []byte) ([]byte, error) {
 	// Decode YAML into a generic structure.
 	var generic any
-	if err := yaml.Unmarshal(src, &generic); err != nil {
+	dec := yaml.NewDecoder(bytes.NewReader(src))
+	if err := dec.Decode(&generic); err != nil && !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("yaml decode: %w", err)
+	}
+	for {
+		var extra any
+		err := dec.Decode(&extra)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, fmt.Errorf("yaml decode: %w", err)
+		}
+		if extra != nil {
+			return nil, errors.New("the file holds more than one resource (separated by ---); nothing was applied. Put each resource in its own file")
+		}
 	}
 	// yaml.v3 decodes maps as map[string]any; JSON marshal handles that fine.
 	out, err := json.Marshal(normaliseYAMLNode(generic))
