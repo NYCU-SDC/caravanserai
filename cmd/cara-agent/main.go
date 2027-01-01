@@ -185,6 +185,18 @@ func main() {
 		}
 	}()
 
+	if overlayClient != nil {
+		ingressLn, err := overlayIngressListener(overlayClient)
+		if err != nil {
+			logger.Fatal("Failed to open the overlay ingress listener", zap.Error(err))
+		}
+		go func() {
+			if proxyErr := proxyServer.Serve(ingressLn); proxyErr != nil {
+				logger.Fatal("Overlay ingress proxy failed", zap.Error(proxyErr))
+			}
+		}()
+	}
+
 	// ── Managed volume backups ──────────────────────────────────────────
 	backupSupport, err := agent.NewBackupSupport(cfg, agentClient, dockerRuntime, routeTable, Version, logger)
 	if err != nil {

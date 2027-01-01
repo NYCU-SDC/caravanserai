@@ -51,3 +51,20 @@ func agentListeners(port string, ov overlayListener) ([]net.Listener, error) {
 
 	return []net.Listener{hostLn, overlayLn}, nil
 }
+
+// overlayIngressPort is the port the ingress proxy serves on the overlay IP. A
+// Project's DNS record points at that IP and a browser opening the hostname
+// uses port 80. tsnet ports are not OS ports, so it needs no privilege and
+// cannot clash with a web server on the host.
+const overlayIngressPort = "80"
+
+// overlayIngressListener returns the listener that makes Project hostnames
+// reachable from the overlay. Like the agent API, the proxy's host socket is
+// invisible there (see agentListeners).
+func overlayIngressListener(ov overlayListener) (net.Listener, error) {
+	ln, err := ov.Listen("tcp", net.JoinHostPort("", overlayIngressPort))
+	if err != nil {
+		return nil, fmt.Errorf("listen for ingress on overlay network: %w", err)
+	}
+	return ln, nil
+}

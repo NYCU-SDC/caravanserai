@@ -110,3 +110,25 @@ func TestAgentListenersFailWhenOverlayListenFails(t *testing.T) {
 	require.NoError(t, listenErr, "host listener should have been closed after the overlay failure")
 	_ = probe.Close()
 }
+
+// A browser opening http://<hostname>/ uses port 80, and the DNS record can
+// carry only the address, so any other port leaves the hostname unreachable.
+func TestOverlayIngressListenerUsesPort80(t *testing.T) {
+	ov := &stubOverlay{}
+
+	ln, err := overlayIngressListener(ov)
+	require.NoError(t, err)
+	defer func() { _ = ln.Close() }()
+
+	assert.Equal(t, "tcp", ov.gotNetwork)
+	assert.Equal(t, ":80", ov.gotAddr)
+}
+
+func TestOverlayIngressListenerReportsFailure(t *testing.T) {
+	sentinel := errors.New("tsnet not up")
+
+	ln, err := overlayIngressListener(&stubOverlay{err: sentinel})
+
+	assert.ErrorIs(t, err, sentinel)
+	assert.Nil(t, ln)
+}

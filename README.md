@@ -525,6 +525,11 @@ you can see with `docker compose exec headscale headscale nodes list`. A join
 failure caused by a bad/expired key fails fast with a readable error; the agent
 never silently falls back to the underlay once overlay is requested.
 
+The agent also serves its ingress proxy on port 80 of the overlay IP, so a device
+on the overlay reaches a Project at `http://<hostname>/` once the hostname
+resolves to that IP. This is plain HTTP; the overlay encrypts the traffic between
+devices. The host keeps serving the same proxy on `proxy_listen_addr`.
+
 #### Overlay administration from caractl
 
 Instead of shelling into the Headscale container, `caractl overlay` drives node
