@@ -6,7 +6,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"go.uber.org/zap"
@@ -21,8 +20,7 @@ type TsnetConfig struct {
 	PreauthKeyFile string
 	// Hostname is the hostname to register with Headscale.
 	Hostname string
-	// StateDir is where tsnet persists node keys.  When empty a per-user
-	// default is used.
+	// StateDir is where tsnet persists node keys.
 	StateDir string
 }
 
@@ -47,6 +45,10 @@ func NewTsnetClient(cfg TsnetConfig, logger *zap.Logger) (*TsnetClient, error) {
 	if cfg.Hostname == "" {
 		return nil, fmt.Errorf("%w: overlay hostname is required", ErrConfig)
 	}
+	// No per-user default: a systemd service has no HOME to derive one from.
+	if cfg.StateDir == "" {
+		return nil, fmt.Errorf("%w: overlay state directory is required", ErrConfig)
+	}
 	return &TsnetClient{cfg: cfg, logger: logger}, nil
 }
 
@@ -63,14 +65,9 @@ func (c *TsnetClient) Join(ctx context.Context) (JoinResult, error) {
 		return JoinResult{}, err
 	}
 
-	stateDir, err := c.resolveStateDir()
-	if err != nil {
-		return JoinResult{}, err
-	}
-
 	// The pre-auth key is deliberately never logged.
 	c.srv = &tsnet.Server{
-		Dir:        stateDir,
+		Dir:        c.cfg.StateDir,
 		Hostname:   c.cfg.Hostname,
 		AuthKey:    authKey,
 		ControlURL: c.cfg.ControlURL,
@@ -144,19 +141,6 @@ func (c *TsnetClient) Close() error {
 // debug level so it does not clutter normal operation.
 func (c *TsnetClient) tsnetLogf(format string, args ...any) {
 	c.logger.Debug("tsnet: " + fmt.Sprintf(format, args...))
-}
-
-// resolveStateDir returns the configured state directory, or a per-user
-// default under the OS config dir.
-func (c *TsnetClient) resolveStateDir() (string, error) {
-	if c.cfg.StateDir != "" {
-		return c.cfg.StateDir, nil
-	}
-	base, err := os.UserConfigDir()
-	if err != nil {
-		return "", fmt.Errorf("%w: cannot determine state directory: %v", ErrConfig, err)
-	}
-	return filepath.Join(base, "cara-agent", "tsnet"), nil
 }
 
 // readPreauthKey reads and trims the pre-auth key from path.  A missing,
