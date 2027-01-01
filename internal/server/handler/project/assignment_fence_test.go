@@ -35,9 +35,8 @@ type fenceFakeStore struct {
 	lastRef             store.AssignmentRef
 	lastUID             string
 
-	deleteCalls      int
-	terminatingCalls int
-	created          *v1.Project
+	deleteCalls int
+	created     *v1.Project
 
 	// changedBeforeDelete, when set, replaces getProject at the moment
 	// RequestProjectDeletion locks the row: a write that committed between the

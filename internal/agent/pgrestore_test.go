@@ -153,7 +153,7 @@ func TestRestoreUsesTheNewestAcceptedBackupAndInstallsIt(t *testing.T) {
 func TestRestoreHandsTheDirectoryToTheAgentOnlyForTheSwap(t *testing.T) {
 	h := newRestoreHarness(t)
 
-	h.runOnce(t, h.project)
+	_ = h.runOnce(t, h.project)
 
 	db, agent := pgbackrest.ImageOwner.UID, os.Getuid()
 	assert.Equal(t, []string{fmt.Sprintf("%d pgdata", db), fmt.Sprintf("%d pgdata", agent), fmt.Sprintf("%d data", db)}, h.gave)
@@ -184,7 +184,7 @@ func TestFailedRestoreLeavesLiveDataAndRetriesTheSameBackupWithBackoff(t *testin
 		return docker.ExecResult{ExitCode: 1, Stderr: "archive-get failed"}, nil
 	}
 
-	h.runOnce(t, h.project)
+	_ = h.runOnce(t, h.project)
 
 	assert.FileExists(t, filepath.Join(h.live(t), "existing"))
 	assert.Empty(t, h.reported)
@@ -197,7 +197,7 @@ func TestFailedRestoreLeavesLiveDataAndRetriesTheSameBackupWithBackoff(t *testin
 
 	h.clock = h.clock.Add(pgRestoreMinBackoff + time.Second)
 	h.runtime.run = good
-	h.runOnce(t, h.project)
+	_ = h.runOnce(t, h.project)
 
 	require.Len(t, h.runtime.specs, 2)
 	assert.Equal(t, h.runtime.specs[0].Cmd, h.runtime.specs[1].Cmd, "the same backup, never an older one")
@@ -221,7 +221,7 @@ func TestRestoreStopsWhenTheAssignmentIsGone(t *testing.T) {
 		return docker.ExecResult{}, ctx.Err()
 	}
 
-	h.runOnce(t, h.project)
+	_ = h.runOnce(t, h.project)
 
 	assert.NoDirExists(t, h.live(t))
 	assert.Empty(t, h.reported)
@@ -235,7 +235,7 @@ func TestRestoreIsNotInstalledForAnAssignmentThatEndedAsItFinished(t *testing.T)
 		return good(ctx, spec)
 	}
 
-	h.runOnce(t, h.project)
+	_ = h.runOnce(t, h.project)
 
 	assert.NoDirExists(t, h.live(t))
 }
@@ -244,7 +244,7 @@ func TestRestoreOutlivesAServerItCannotReach(t *testing.T) {
 	h := newRestoreHarness(t)
 	h.ownership.set(backup.OwnershipUnknown)
 
-	h.runOnce(t, h.project)
+	_ = h.runOnce(t, h.project)
 
 	assert.FileExists(t, filepath.Join(h.live(t), "PG_VERSION"))
 }
@@ -254,7 +254,7 @@ func TestRestorePreparesTheRepoHostFirst(t *testing.T) {
 	repo := &fakeRepo{authErr: errors.New("repo host down"), version: "pgBackRest 2.59.3"}
 	h.restores.repo = repo
 
-	h.runOnce(t, h.project)
+	_ = h.runOnce(t, h.project)
 
 	assert.Empty(t, h.runtime.specs, "nothing can reach the stanza until the repo host accepts this Project")
 	blocked, _ := h.restores.begin(context.Background(), h.project, func() {})

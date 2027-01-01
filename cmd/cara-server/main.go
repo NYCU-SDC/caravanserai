@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"NYCU-SDC/caravanserai/internal/agentauth"
 	"NYCU-SDC/caravanserai/internal/appinit"
 	"NYCU-SDC/caravanserai/internal/config"
 	"NYCU-SDC/caravanserai/internal/event"
@@ -24,6 +25,7 @@ import (
 	"NYCU-SDC/caravanserai/internal/server/authz"
 	"NYCU-SDC/caravanserai/internal/server/controller"
 	"NYCU-SDC/caravanserai/internal/server/handler"
+	"NYCU-SDC/caravanserai/internal/server/handler/agentproxy"
 	nodehandler "NYCU-SDC/caravanserai/internal/server/handler/node"
 	overlayhandler "NYCU-SDC/caravanserai/internal/server/handler/overlay"
 	projecthandler "NYCU-SDC/caravanserai/internal/server/handler/project"
@@ -71,6 +73,12 @@ func main() {
 	cfg, cfgLog := config.Load()
 	if err := cfg.Validate(); err != nil {
 		log.Fatalf("invalid config: %v", err)
+	}
+	// The lease settings are accepted and checked, but no election runs on
+	// them yet (CARA-71 stage 2). Starting anyway would let an operator believe
+	// two servers are protected from both serving at once.
+	if cfg.LeaseEnabled() {
+		log.Fatalf("invalid config: lease_s3_* configures the leader lease, which this version does not run yet; remove those settings")
 	}
 
 	logger, err := appinit.InitLogger(cfg.Debug, appMetadata)
@@ -179,9 +187,21 @@ func main() {
 	// dial-able HTTP endpoint for its agent.  When overlay is enabled it dials
 	// through the tsnet-backed transport (reaching the agent's overlay IP);
 	// otherwise Transport is nil and net/http.DefaultTransport is used.
+	//
+	// Every request to an agent is signed (CARA-139): agents refuse the rest.
+	// The key lives in the database so a restored or new leader keeps it.
+	signingKey, err := pgStore.AgentSigningKey(ctx, agentauth.GenerateKey)
+	if err != nil {
+		logger.Fatal("Cannot load the agent signing key", zap.Error(err))
+	}
+	agentSigner, err := agentauth.SignerFromKey(signingKey)
+	if err != nil {
+		logger.Fatal("Stored agent signing key is unusable", zap.Error(err))
+	}
 	agentDialer := agentdialer.New(agentdialer.Config{
 		Nodes:     pgStore,
 		Transport: overlayTransport,
+		Signer:    agentSigner,
 	})
 
 	problemWriter := problem.NewWithMapping(handler.NewProblemMapping())
@@ -192,6 +212,7 @@ func main() {
 	apiSrv.Register(secrethandler.NewHandler(logger, pgStore, problemWriter))
 	apiSrv.Register(projectgrouphandler.NewHandler(logger, pgStore, problemWriter))
 	apiSrv.Register(tokenhandler.NewHandler(logger, pgStore, problemWriter))
+	apiSrv.Register(agentproxy.NewHandler(logger, pgStore, agentDialer, agentSigner, problemWriter))
 
 	// Every route but the health probe needs a token (ADR-0031).
 	breakGlassToken, err := readBreakGlassToken(cfg.BreakGlassTokenFile)

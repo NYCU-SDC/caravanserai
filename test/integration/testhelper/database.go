@@ -14,6 +14,7 @@
 package testhelper
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"log"
@@ -24,7 +25,6 @@ import (
 	"github.com/ory/dockertest/v3/docker"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"golang.org/x/net/context"
 )
 
 // StartPostgres launches a disposable PostgreSQL 16 container via Docker,

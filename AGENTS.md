@@ -23,6 +23,7 @@ make prepare                  # go mod download
 ```bash
 # Unit tests
 make test                     # go test -cover ./...
+make lint                     # golangci-lint, the same version CI runs
 
 # Integration tests (requires Docker — spins up a disposable PostgreSQL)
 make test-integration         # go test -v -tags e2e -timeout 120s ./test/integration/...
@@ -36,6 +37,11 @@ go test -v ./internal/store/postgres/...
 ```
 
 Integration tests use `//go:build e2e` and require `-tags e2e` to compile.
+
+`internal/architecture_test.go` runs with the unit tests. It fails when a package
+imports one it must not, or when code writes a Project's phase without calling
+`v1.PhaseTransitionAllowed` first. Fix the code, not the rule; changing a rule is
+a design decision and needs its own explanation in the PR.
 
 ## Dev Environment
 
@@ -85,7 +91,7 @@ proposing changes.
 | `internal/store/interface.go` | Store contract + sentinel errors (`ErrNotFound`, `ErrAlreadyExists`) |
 | `internal/server/controller/controller.go` | `Controller` and `Seeder` interfaces — the core reconciliation contract |
 | `internal/server/controller/manager.go` | Controller Manager — work-queue, worker pools, error-backoff requeue |
-| `internal/server/agentdialer/dialer.go` | Single point of resolution for server→agent HTTP calls. It resolves the stored node agent address and supports injected transports for future Headscale/tsnet overlay work. Every future call site (port-forward proxy, exec, active health probes) MUST use this instead of building URLs from raw Node status fields |
+| `internal/server/agentdialer/dialer.go` | Single point of resolution for server→agent HTTP calls. It resolves the stored node agent address and supports injected transports for future Headscale/tsnet overlay work. Every call site (the logs and port-forward proxy in `internal/server/handler/agentproxy`, node probe, future exec) MUST use this instead of building URLs from raw Node status fields: it also signs each request, and agents refuse unsigned ones (CARA-139, `internal/agentauth`) |
 | `internal/event/bus.go` | In-process event bus for inter-component signaling |
 
 ## Code Style
