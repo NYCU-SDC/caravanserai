@@ -29,6 +29,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -529,6 +530,10 @@ func (h *Handler) createProject(w http.ResponseWriter, r *http.Request) {
 		project.Namespace = v1.DefaultNamespace
 	}
 
+	if err := authz.CheckCIManifest(traceCtx, &project); err != nil {
+		h.problemWriter.WriteError(traceCtx, w, err, logger)
+		return
+	}
 	project.Spec = project.Spec.WithDefaultBackup(h.defaultBackupInterval)
 	if err := h.resolver.ResolveProject(traceCtx, &project); err != nil {
 		h.problemWriter.WriteError(traceCtx, w, err, logger)
@@ -614,6 +619,14 @@ func (h *Handler) updateProject(w http.ResponseWriter, r *http.Request) {
 
 	current, err := h.store.GetProject(traceCtx, name)
 	if err != nil {
+		h.problemWriter.WriteError(traceCtx, w, err, logger)
+		return
+	}
+	if err := authz.CheckCIProject(traceCtx, current); err != nil {
+		h.problemWriter.WriteError(traceCtx, w, err, logger)
+		return
+	}
+	if err := authz.CheckCIManifest(traceCtx, &project); err != nil {
 		h.problemWriter.WriteError(traceCtx, w, err, logger)
 		return
 	}
@@ -763,6 +776,11 @@ func (h *Handler) listProjects(w http.ResponseWriter, r *http.Request) {
 		projects = filtered
 	}
 
+	// A CI token sees only the Projects of its Group.
+	projects = slices.DeleteFunc(projects, func(p *v1.Project) bool {
+		return authz.CheckCIProject(traceCtx, p) != nil
+	})
+
 	list := v1.ProjectList{
 		TypeMeta: v1.TypeMeta{APIVersion: v1.APIVersion, Kind: "ProjectList"},
 		Items:    make([]v1.Project, len(projects)),
@@ -787,6 +805,10 @@ func (h *Handler) getProject(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		logger.Error("GetProject failed", zap.String("name", name), zap.Error(err))
+		h.problemWriter.WriteError(traceCtx, w, err, logger)
+		return
+	}
+	if err := authz.CheckCIProject(traceCtx, project); err != nil {
 		h.problemWriter.WriteError(traceCtx, w, err, logger)
 		return
 	}
@@ -835,8 +857,16 @@ func (h *Handler) deleteProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := authz.CheckCIProject(traceCtx, project); err != nil {
+		h.problemWriter.WriteError(traceCtx, w, err, logger)
+		return
+	}
 	// Force-delete: bypass the two-phase lifecycle and hard-delete immediately.
 	if force {
+		if err := authz.CheckCIForceDelete(traceCtx); err != nil {
+			h.problemWriter.WriteError(traceCtx, w, err, logger)
+			return
+		}
 		if project.Status.NodeRef != "" {
 			logger.Warn("Force-deleting project with nodeRef set; Docker resources on the node may be orphaned",
 				zap.String("project", name),

@@ -73,6 +73,7 @@ Available: `vm`, `srv`, `api`, `ctl`, `wait_for`, `expect`, `observe`, `power_of
 | `overlap-partition` | new with ADR-0036 (`spec.overlap`) |
 | `default-backup` | new with the ADR-0029 default backup interval |
 | `agent-access` | new with CARA-139; the e2e `scripts/e2e/agent-access.sh` covers the same API on one machine |
+| `ci-token` | new with the CI token (ADR-0038) |
 | `project-hostnames` | new with CARA-128; starts its own Headscale and a Tailscale client on the server VM. It leaves the hosts on the overlay, so run it last |
 
 Porting the offline-retention and pgdiff-restore trials (2026-11-05) is follow-up work.

@@ -1,6 +1,7 @@
 // Package authz decides what an authenticated caller may do (CARA-140).
 //
-// Users are admins until roles land (ADR-0031 phase 4) and pass through. A
+// Users are admins until roles land (ADR-0031 phase 4) and pass through. A CI
+// pipeline may act only on the Projects of one ProjectGroup (ci.go). A
 // Node may call only the routes in nodeRoutes, and only about its own work,
 // derived from status.nodeRef the way Kubernetes Node authorization derives it
 // from spec.nodeName (docs/plan_docs/authorization-model.md).
@@ -202,8 +203,8 @@ func (a *Authorizer) Wrap(mux *http.ServeMux) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p, ok := auth.FromContext(r.Context())
 		// No principal: a public path or a join, which authentication let
-		// through on purpose. Users are admins.
-		if !ok || p.Kind != v1.APITokenKindNode {
+		// through on purpose.
+		if !ok || p.IsAdmin() {
 			mux.ServeHTTP(w, r)
 			return
 		}
@@ -211,6 +212,18 @@ func (a *Authorizer) Wrap(mux *http.ServeMux) http.Handler {
 		if pattern == "" {
 			// No route: let the mux answer 404 or 405.
 			mux.ServeHTTP(w, r)
+			return
+		}
+		if p.Kind == v1.APITokenKindCI {
+			if !ciRoutes[pattern] {
+				a.refuse(w, r, p, http.StatusForbidden, "this route is not available to CI tokens")
+				return
+			}
+			mux.ServeHTTP(w, r)
+			return
+		}
+		if p.Kind != v1.APITokenKindNode {
+			a.refuse(w, r, p, http.StatusForbidden, "unknown kind of caller")
 			return
 		}
 		check, listed := nodeRoutes[pattern]
@@ -237,7 +250,7 @@ func (a *Authorizer) Wrap(mux *http.ServeMux) http.Handler {
 }
 
 func (a *Authorizer) refuse(w http.ResponseWriter, r *http.Request, p auth.Principal, status int, why string) {
-	a.logger.Warn("Refused a node request", zap.String("principal", p.String()),
+	a.logger.Warn("Refused a request", zap.String("principal", p.String()),
 		zap.String("method", r.Method), zap.String("path", r.URL.Path),
 		zap.Int("status", status), zap.String("reason", why))
 	if status == http.StatusNotFound {

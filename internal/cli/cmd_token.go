@@ -27,13 +27,17 @@ func NewTokenCmd() *cobra.Command {
 }
 
 func newTokenCreateCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:   "create node|user <name>",
+	var group string
+	cmd := &cobra.Command{
+		Use:   "create node|user|ci <name>",
 		Short: "Issue a token and print it",
-		Long: `create issues a token for a Node's Agent or for a person and prints it.
+		Long: `create issues a token for a Node's Agent, a person or a CI pipeline and prints it.
 It is shown only this once; cara-server keeps only its hash.
 
 A user token goes in ` + TokenEnv + `. Every user is an admin for now.
+
+A ci token may only deploy, read and delete the Projects of the ProjectGroup
+given with --group, and may not deploy one that uses a Secret.
 
 To enrol an Agent, prefer "caractl node token create": the agent trades that
 one-time join token for its own Node token. A Node token issued here goes in the
@@ -42,7 +46,9 @@ file the agent's AGENT_TOKEN_FILE names.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cmd.SilenceUsage = true
 			serverURL, _ := cmd.Root().PersistentFlags().GetString("server")
-			created, err := NewClient(serverURL).createToken(cmd.Context(), v1.APITokenKind(args[0]), args[1])
+			created, err := NewClient(serverURL).createToken(cmd.Context(), v1.APITokenRequest{
+				Kind: v1.APITokenKind(args[0]), Name: args[1], ProjectGroup: group,
+			})
 			if err != nil {
 				return fmt.Errorf("create token: %w", err)
 			}
@@ -52,6 +58,8 @@ file the agent's AGENT_TOKEN_FILE names.`,
 			return nil
 		},
 	}
+	cmd.Flags().StringVar(&group, "group", "", "ProjectGroup a ci token may deploy to (required for ci)")
+	return cmd
 }
 
 func newTokenListCmd() *cobra.Command {
@@ -74,13 +82,17 @@ func newTokenListCmd() *cobra.Command {
 				return printYAML(cmd.OutOrStdout(), tokens)
 			}
 			w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 0, 2, ' ', 0)
-			fmt.Fprintln(w, "ID\tPRINCIPAL\tCREATED BY\tCREATED\tREVOKED")
+			fmt.Fprintln(w, "ID\tPRINCIPAL\tGROUP\tCREATED BY\tCREATED\tREVOKED")
 			for _, t := range tokens {
 				revoked := "-"
+				group := "-"
+				if t.ProjectGroup != "" {
+					group = t.ProjectGroup
+				}
 				if t.RevokedAt != nil {
 					revoked = t.RevokedAt.Local().Format("2006-01-02 15:04")
 				}
-				fmt.Fprintf(w, "%d\t%s:%s\t%s\t%s\t%s\n", t.ID, t.Kind, t.Name, t.CreatedBy,
+				fmt.Fprintf(w, "%d\t%s:%s\t%s\t%s\t%s\t%s\n", t.ID, t.Kind, t.Name, group, t.CreatedBy,
 					t.CreatedAt.Local().Format("2006-01-02 15:04"), revoked)
 			}
 			return w.Flush()
@@ -109,8 +121,8 @@ func newTokenRevokeCmd() *cobra.Command {
 	}
 }
 
-func (c *Client) createToken(ctx context.Context, kind v1.APITokenKind, name string) (v1.APITokenCreated, error) {
-	body, err := json.Marshal(v1.APITokenRequest{Kind: kind, Name: name})
+func (c *Client) createToken(ctx context.Context, request v1.APITokenRequest) (v1.APITokenCreated, error) {
+	body, err := json.Marshal(request)
 	if err != nil {
 		return v1.APITokenCreated{}, fmt.Errorf("encode request: %w", err)
 	}

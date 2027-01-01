@@ -37,6 +37,8 @@ const tokenPrefix = "cara_"
 type Principal struct {
 	Kind v1.APITokenKind
 	Name string
+	// ProjectGroup is the Group a CI principal is limited to.
+	ProjectGroup string
 }
 
 // String renders the principal as "kind:name", the form audit records use.
@@ -45,7 +47,7 @@ func (p Principal) String() string {
 }
 
 // IsAdmin reports whether p may do anything. Every user is an admin until roles
-// land (ADR-0031 phase 4); a Node never is.
+// land (ADR-0031 phase 4); a Node or a CI pipeline never is.
 func (p Principal) IsAdmin() bool {
 	return p.Kind == v1.APITokenKindUser
 }
@@ -126,7 +128,7 @@ func (a *Authenticator) Authenticate(ctx context.Context, token string) (Princip
 	if err != nil {
 		return Principal{}, err
 	}
-	return Principal{Kind: t.Kind, Name: t.Name}, nil
+	return Principal{Kind: t.Kind, Name: t.Name, ProjectGroup: t.ProjectGroup}, nil
 }
 
 // publicPaths are served without a token. The health probe is polled by

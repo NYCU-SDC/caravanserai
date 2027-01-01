@@ -132,7 +132,7 @@ type Store interface {
 // (ADR-0031). It sees only token hashes, never tokens.
 type APITokenStore interface {
 	// CreateAPIToken records a token by its hash.
-	CreateAPIToken(ctx context.Context, kind v1.APITokenKind, name, tokenHash, createdBy string) (v1.APIToken, error)
+	CreateAPIToken(ctx context.Context, req v1.APITokenRequest, tokenHash, createdBy string) (v1.APIToken, error)
 
 	// LookupAPIToken returns the token with this hash. It returns ErrNotFound
 	// for an unknown hash and for a revoked token alike.
