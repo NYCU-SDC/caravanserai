@@ -1,0 +1,58 @@
+name: Drills
+
+# The scripts in scripts/e2e run the real cara-server, cara-agent and caractl
+# against a real Docker daemon and break things on purpose. They cover what the
+# unit and integration tests cannot: whether containers and data survive.
+on:
+  pull_request:
+    paths:
+      - api/**
+      - cmd/**
+      - internal/**
+      - scripts/e2e/**
+      - go.mod
+      - Makefile
+      - .github/workflows/drills.yml
+  # Every night on main, 02:30 in Taipei: images and GitHub's runners change
+  # without a pull request.
+  schedule:
+    - cron: "30 18 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: drills-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  drill:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: agent-access, script: agent-access }
+          - { name: agent-access over the overlay, script: agent-access, overlay: "1" }
+          - { name: local-recovery, script: local-recovery }
+          - { name: managed-failover, script: managed-failover }
+          - { name: orphan-cleanup, script: orphan-cleanup }
+          - { name: postgres-differential, script: postgres-differential }
+          - { name: spec-update, script: spec-update }
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      # A failing script prints the end of the server and agent logs.
+      - name: Run the drill
+        env:
+          E2E_OVERLAY: ${{ matrix.overlay }}
+        run: scripts/e2e/${{ matrix.script }}.sh
