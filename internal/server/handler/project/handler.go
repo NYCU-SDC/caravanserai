@@ -859,134 +859,17 @@ func (h *Handler) deleteProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Direct hard-delete is only safe when the Project was provably never
-	// assigned to a Node. NeverAssigned history means no Agent ever held runtime
-	// for it, so there is nothing to strand. A Pending or Failed Project with
-	// Known or Unknown history may still have containers or Managed volume data
-	// on some Node — an empty nodeRef or a zero generation is not proof
-	// otherwise — so it must enter the Terminating cleanup lifecycle, where the
-	// Agent stops and removes resources before the record is dropped.
-	// WorkloadStopped is never a substitute for ResourcesRemoved.
-	//
-	// The read above is only a guess. The Scheduler may commit the first
-	// assignment between it and the delete, so the store checks the same
-	// predicate again on the row it locks for the delete. If it no longer
-	// holds, the request is decided again from the current state — normally
-	// that means entering Terminating like any assigned Project — and never
-	// forced through.
-	if v1.ImmediateDeletionBlocker(project) == "" {
-		err := h.store.FinalizeProject(traceCtx, name, project.ObjectMeta.UID, v1.ImmediateDeletionBlocker)
-		switch {
-		case err == nil:
-			logger.Info("Project deleted immediately", zap.String("project", name),
-				zap.String("phase", string(project.Status.Phase)),
-				zap.String("assignmentHistory", string(project.Status.AssignmentHistory)))
-			w.WriteHeader(http.StatusNoContent)
-			return
-		case errors.Is(err, store.ErrNotFound):
-			h.problemWriter.WriteError(traceCtx, w,
-				fmt.Errorf("project not found: %s: %w", name, store.ErrNotFound), logger)
-			return
-		case errors.Is(err, store.ErrStaleAssignment):
-			h.problemWriter.WriteError(traceCtx, w,
-				fmt.Errorf("project %s was deleted and recreated during this request; retry to delete the new one: %w",
-					name, store.ErrConflictState), logger)
-			return
-		case errors.Is(err, store.ErrConflictState):
-			logger.Info("Project changed before it could be deleted immediately; deciding again",
-				zap.String("project", name), zap.Error(err))
-			current, getErr := h.store.GetProject(traceCtx, name)
-			switch {
-			case errors.Is(getErr, store.ErrNotFound):
-				h.problemWriter.WriteError(traceCtx, w,
-					fmt.Errorf("project not found: %s: %w", name, store.ErrNotFound), logger)
-				return
-			case getErr != nil:
-				logger.Error("GetProject failed during delete", zap.String("name", name), zap.Error(getErr))
-				h.problemWriter.WriteError(traceCtx, w, getErr, logger)
-				return
-			case current.ObjectMeta.UID != project.ObjectMeta.UID:
-				h.problemWriter.WriteError(traceCtx, w,
-					fmt.Errorf("project %s was deleted and recreated during this request; retry to delete the new one: %w",
-						name, store.ErrConflictState), logger)
-				return
-			}
-			project = current
-		default:
-			logger.Error("FinalizeProject failed", zap.String("name", name), zap.Error(err))
-			h.problemWriter.WriteError(traceCtx, w, err, logger)
-			return
+	deleted, err := h.store.RequestProjectDeletion(traceCtx, name, project.UID, v1.WriterDeleteAPI, time.Now().UTC(), nil)
+	if err != nil {
+		if errors.Is(err, store.ErrStaleAssignment) {
+			err = fmt.Errorf("project %s was deleted and recreated during this request; retry to delete the new one: %w", name, store.ErrConflictState)
 		}
+		h.problemWriter.WriteError(traceCtx, w, err, logger)
+		return
 	}
-
-	switch project.Status.Phase {
-	case v1.ProjectPhaseTerminating, v1.ProjectPhaseTerminated:
-		// Already in progress; idempotent. Terminated is answered the same
-		// way: its resources are confirmed gone and the record is about to be
-		// finalized, so moving it back to Terminating would only reopen a
-		// deletion that has finished.
-		logger.Info("Project already terminating", zap.String("project", name),
-			zap.String("phase", string(project.Status.Phase)))
-		w.WriteHeader(http.StatusAccepted)
-
-	default:
-		// Scheduled, Running, or any future active phase: transition to Terminating.
-		//
-		// The phase is set on whatever status the store read, not on the copy
-		// fetched above: a controller may have written NodeRef or a condition
-		// in between, and replacing the whole status would discard it. The
-		// write is pinned to the UID fetched above, so the Project the caller
-		// asked to delete is the one that terminates, never a same-name
-		// successor created in between.
-		now := time.Now().UTC()
-		uid := project.ObjectMeta.UID
-		err := h.store.UpdateProjectStatusForUID(traceCtx, name, uid, func(status *v1.ProjectStatus) error {
-			if status.Phase == v1.ProjectPhaseTerminating || status.Phase == v1.ProjectPhaseTerminated {
-				// Reached Terminating or beyond since the read above.
-				return nil
-			}
-			if !v1.PhaseTransitionAllowed(v1.WriterDeleteAPI, status.Phase, v1.ProjectPhaseTerminating) {
-				return fmt.Errorf("%w: project %q is %s; it cannot enter Terminating from there",
-					store.ErrConflictState, name, status.Phase)
-			}
-			status.Phase = v1.ProjectPhaseTerminating
-			// The assigned Node now owes the removal of everything it holds
-			// for this assignment. Recorded in the same write as the phase,
-			// so the obligation list stays the complete set of Nodes that
-			// may hold resources. A Project with no nodeRef has no current
-			// assignment; any earlier Node is already in the list from its
-			// release.
-			if status.NodeRef != "" {
-				status.EnsureRecovery().AddObligation(v1.AssignmentIdentity{
-					ProjectUID:           uid,
-					NodeName:             status.NodeRef,
-					AssignmentGeneration: status.AssignmentGeneration,
-				}, now, v1.ReleaseByDeletion)
-			}
-			return nil
-		})
-		if err != nil {
-			if errors.Is(err, store.ErrNotFound) {
-				h.problemWriter.WriteError(traceCtx, w,
-					fmt.Errorf("project not found: %s: %w", name, store.ErrNotFound), logger)
-				return
-			}
-			if errors.Is(err, store.ErrStaleAssignment) {
-				h.problemWriter.WriteError(traceCtx, w,
-					fmt.Errorf("project %s was deleted and recreated during this request; retry to delete the new one: %w",
-						name, store.ErrConflictState), logger)
-				return
-			}
-			if errors.Is(err, store.ErrConflictState) {
-				h.problemWriter.WriteError(traceCtx, w, err, logger)
-				return
-			}
-			logger.Error("Marking project Terminating failed", zap.String("name", name), zap.Error(err))
-			h.problemWriter.WriteError(traceCtx, w, err, logger)
-			return
-		}
-		logger.Info("Project marked as Terminating", zap.String("project", name),
-			zap.String("previous_phase", string(project.Status.Phase)))
+	if deleted {
+		w.WriteHeader(http.StatusNoContent)
+	} else {
 		w.WriteHeader(http.StatusAccepted)
 	}
 }

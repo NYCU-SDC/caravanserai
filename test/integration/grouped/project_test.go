@@ -31,12 +31,10 @@ import (
 // workloads, and purging the daemon removes all of them even on failure.
 func TestGroupedProjectIngress(t *testing.T) {
 	dir := t.TempDir()
-	for _, binary := range []string{"cara-server", "cara-agent", "caractl"} {
-		cmd := exec.Command("go", "build", "-o", filepath.Join(dir, binary), "../../../cmd/"+binary)
-		cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
-		output, err := cmd.CombinedOutput()
-		require.NoError(t, err, string(output))
-	}
+	build := exec.Command("go", "build", "-o", dir, "../../../cmd/cara-server", "../../../cmd/cara-agent", "../../../cmd/caractl")
+	build.Env = append(os.Environ(), "CGO_ENABLED=0")
+	buildOutput, err := build.CombinedOutput()
+	require.NoError(t, err, string(buildOutput))
 	pool, dbURL, cleanup, err := testhelper.StartPostgres()
 	require.NoError(t, err)
 	pool.Close()
@@ -186,10 +184,41 @@ func TestGroupedProjectIngress(t *testing.T) {
 		}
 		return ctl(args...)
 	}
-	group := v1.ProjectGroup{TypeMeta: v1.TypeMeta{APIVersion: v1.APIVersion, Kind: "ProjectGroup"}, ObjectMeta: v1.ObjectMeta{Name: "preview"}, Spec: v1.ProjectGroupSpec{BaseDomain: "preview.example.com", Lifecycle: v1.ProjectGroupLifecycle{TTLByEnvironment: map[string]string{"snapshot": "168h"}}}}
+	group := v1.ProjectGroup{TypeMeta: v1.TypeMeta{APIVersion: v1.APIVersion, Kind: "ProjectGroup"}, ObjectMeta: v1.ObjectMeta{Name: "preview"}, Spec: v1.ProjectGroupSpec{BaseDomain: "preview.example.com", Lifecycle: v1.ProjectGroupLifecycle{TTLByEnvironment: map[string]string{"snapshot": "168h", "short": "20s"}}}}
 	output, err = apply("group", group, false)
 	require.NoError(t, err, output)
 	manifest := v1.Project{TypeMeta: v1.TypeMeta{APIVersion: v1.APIVersion, Kind: "Project"}, ObjectMeta: v1.ObjectMeta{Name: "grouped-preview", Labels: map[string]string{v1.LabelEnvironment: "snapshot", v1.LabelVariant: "pr-45"}}, Spec: v1.ProjectSpec{GroupRef: "preview", Size: v1.ProjectSizeSmall, Services: []v1.ServiceDef{{Name: "web", Image: "nginx:alpine"}}, Ingress: []v1.IngressDef{{Name: "web", Target: v1.IngressTarget{Service: "web", Port: 80}}}}}
+	proxyURL := "http://" + daemon.GetHostPort("8081/tcp")
+	proxyStatus := func(hostname string) (int, string) {
+		req, err := http.NewRequest("GET", proxyURL, nil)
+		require.NoError(t, err)
+		req.Host = hostname
+		resp, err := httpClient.Do(req)
+		if err != nil {
+			return 0, ""
+		}
+		defer func() { _ = resp.Body.Close() }()
+		body, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(body)
+	}
+
+	// This Project expires while the rest of the test runs. It starts first so
+	// that waiting for its TTL and the GC scan costs as little time as possible.
+	expiringManifest := manifest
+	expiringManifest.Name = "grouped-expiry"
+	expiringManifest.Labels = map[string]string{v1.LabelEnvironment: "short", v1.LabelVariant: "pr-99"}
+	const expiringHostname = "web.pr-99.preview.example.com"
+	output, err = apply("expiring-project", expiringManifest, true)
+	require.NoError(t, err, output)
+	output, err = ctl("get", "project", expiringManifest.Name, "-o", "json")
+	require.NoError(t, err, output)
+	var expiring v1.Project
+	require.NoError(t, json.Unmarshal([]byte(output), &expiring))
+	require.NotNil(t, expiring.Spec.ExpireAt)
+	assert.True(t, expiring.Spec.ExpireAt.After(time.Now()), "the workload should run before its TTL elapses")
+	status, body := proxyStatus(expiringHostname)
+	require.Equal(t, 200, status, body)
+
 	output, err = apply("project", manifest, true)
 	require.NoError(t, err, output)
 	output, err = ctl("get", "project", manifest.Name, "-o", "json")
@@ -206,20 +235,7 @@ func TestGroupedProjectIngress(t *testing.T) {
 	assert.Contains(t, output, hostname)
 	assert.Contains(t, output, "Expire At:")
 	assert.Contains(t, output, project.Spec.ExpireAt.Format(time.RFC3339))
-	proxyURL := "http://" + daemon.GetHostPort("8081/tcp")
-	proxyStatus := func() (int, string) {
-		req, err := http.NewRequest("GET", proxyURL, nil)
-		require.NoError(t, err)
-		req.Host = hostname
-		resp, err := httpClient.Do(req)
-		if err != nil {
-			return 0, ""
-		}
-		defer func() { _ = resp.Body.Close() }()
-		body, _ := io.ReadAll(resp.Body)
-		return resp.StatusCode, string(body)
-	}
-	status, body := proxyStatus()
+	status, body = proxyStatus(hostname)
 	require.Equal(t, 200, status, body)
 	assert.Contains(t, body, "Welcome to nginx!")
 	collision := manifest
@@ -237,8 +253,32 @@ func TestGroupedProjectIngress(t *testing.T) {
 		code, _, err := request("GET", "/api/v1/projects/"+project.Name, nil)
 		return err == nil && code == 404
 	}, 30*time.Second, 200*time.Millisecond, "normal termination must finalize the Project")
-	status, _ = proxyStatus()
+	status, _ = proxyStatus(hostname)
 	assert.Equal(t, 502, status, "termination must remove the old ingress route")
+
+	// Back to the expiring Project. The periodic scan must collect it even though
+	// no event announces the deadline.
+	require.Eventually(t, func() bool {
+		code, _, err := request("GET", "/api/v1/projects/"+expiringManifest.Name, nil)
+		return err == nil && code == 404
+	}, 60*time.Second, 200*time.Millisecond, "expiry GC must finalize the Project after Agent cleanup")
+	status, _ = proxyStatus(expiringHostname)
+	assert.Equal(t, 502, status, "expiry must remove the old route")
+	output, err = runDocker(nil, "-H", dindHost, "inspect", expiringManifest.Name+"-web")
+	require.Error(t, err, "expired workload container still exists: %s", output)
+	output, err = apply("recreated-project", expiringManifest, false)
+	require.NoError(t, err, output)
+	output, err = ctl("get", "project", expiringManifest.Name, "-o", "json")
+	require.NoError(t, err, output)
+	var recreated v1.Project
+	require.NoError(t, json.Unmarshal([]byte(output), &recreated))
+	assert.NotEqual(t, expiring.UID, recreated.UID, "expiry must release the resource name and hostname")
+	output, err = ctl("delete", "project", expiringManifest.Name)
+	require.NoError(t, err, output)
+	require.Eventually(t, func() bool {
+		code, _, err := request("GET", "/api/v1/projects/"+expiringManifest.Name, nil)
+		return err == nil && code == 404
+	}, 30*time.Second, 200*time.Millisecond)
 	output, err = ctl("delete", "projectgroup", group.Name)
 	require.NoError(t, err, output)
 }

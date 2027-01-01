@@ -43,7 +43,7 @@ type TerminationProjectStore interface {
 // which no Agent will ever report Terminated.
 //
 // Flow:
-//  1. The HTTP DELETE handler sets a Project to Terminating.
+//  1. The DELETE API or expiry GC requests normal deletion into Terminating.
 //  2. The Agent polls for Terminating projects, tears down Docker resources,
 //     and reports Terminated via PATCH /status.
 //  3. UpdateProjectStatus publishes a TopicProjectUpdated event.

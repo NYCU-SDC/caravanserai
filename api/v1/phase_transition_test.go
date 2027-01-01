@@ -10,7 +10,7 @@ import (
 // table that this list does not also make is a failure, in either direction.
 func TestPhaseTransitionPolicy(t *testing.T) {
 	writers := []PhaseWriter{
-		WriterAdmission, WriterDeleteAPI, WriterScheduler, WriterRescheduler,
+		WriterAdmission, WriterDeleteAPI, WriterGC, WriterScheduler, WriterRescheduler,
 		WriterFailedRescheduler, WriterOperatorTakeover, WriterAgent,
 	}
 	phases := []ProjectPhase{
@@ -25,6 +25,11 @@ func TestPhaseTransitionPolicy(t *testing.T) {
 		"DeleteAPI: Scheduled -> Terminating": true,
 		"DeleteAPI: Running -> Terminating":   true,
 		"DeleteAPI: Failed -> Terminating":    true,
+
+		"GC: Pending -> Terminating":   true,
+		"GC: Scheduled -> Terminating": true,
+		"GC: Running -> Terminating":   true,
+		"GC: Failed -> Terminating":    true,
 
 		"Scheduler: Pending -> Scheduled": true,
 

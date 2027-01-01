@@ -102,7 +102,7 @@ lint:
 # because -args -verbose is defined only by the test/integration suite.
 test-integration:
 	@echo -e ":: $(GREEN)Running integration tests (requires Docker)...$(NC)"
-	@go test -v -tags e2e -timeout 120s ./test/integration/... $(if $(VERBOSE),-args -verbose) \
+	@go test -v -tags e2e -timeout 180s ./test/integration/... $(if $(VERBOSE),-args -verbose) \
 		&& go test -v -tags e2e -timeout 120s ./internal/store/postgres/... \
 		&& echo -e "==> $(BLUE)All integration tests passed$(NC)" \
 		|| (echo -e "==> $(RED)Integration tests failed$(NC)" && exit 1)
