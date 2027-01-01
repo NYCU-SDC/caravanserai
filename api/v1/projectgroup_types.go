@@ -2,6 +2,12 @@ package v1
 
 import "github.com/invopop/jsonschema"
 
+const (
+	LabelEnvironment               = "caravanserai.io/environment"
+	LabelVariant                   = "caravanserai.io/variant"
+	AnnotationGroupResourceVersion = "caravanserai.io/group-resource-version"
+)
+
 // ProjectGroupSpec holds shared policy for explicitly referencing Projects.
 type ProjectGroupSpec struct {
 	// BaseDomain is a lowercase DNS domain without a wildcard or trailing dot.

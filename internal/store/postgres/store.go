@@ -659,6 +659,13 @@ func (s *Store) UpdateProject(ctx context.Context, project *v1.Project) error {
 		return fmt.Errorf("postgres: begin update project %q: %w", project.Name, err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	current, err := readProject(ctx, tx, project.Name, "FOR UPDATE")
+	if err != nil {
+		return err
+	}
+	if err := v1.CheckProjectGroupIdentity(current, project); err != nil {
+		return err
+	}
 	var uid string
 	var version int64
 	err = tx.QueryRow(ctx, `
@@ -1717,6 +1724,9 @@ func (s *Store) changeSpec(ctx context.Context, name string, change func(current
 		return nil, err
 	}
 
+	if err := v1.CheckProjectGroupIdentity(current, next); err != nil {
+		return nil, err
+	}
 	spec, err := json.Marshal(next.Spec)
 	if err != nil {
 		return nil, fmt.Errorf("postgres: marshal project spec: %w", err)

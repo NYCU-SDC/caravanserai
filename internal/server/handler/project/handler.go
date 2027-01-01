@@ -34,6 +34,7 @@ import (
 	"time"
 
 	v1 "NYCU-SDC/caravanserai/api/v1"
+	"NYCU-SDC/caravanserai/internal/server/admission"
 	"NYCU-SDC/caravanserai/internal/server/authz"
 	"NYCU-SDC/caravanserai/internal/store"
 
@@ -46,10 +47,17 @@ import (
 	"go.uber.org/zap"
 )
 
+type projectStore interface {
+	store.ProjectStore
+	admission.ProjectGroupGetter
+}
+
 // Handler implements apiserver.RouteRegistrar for Project endpoints.
 type Handler struct {
 	logger        *zap.Logger
-	store         store.ProjectStore
+	store         projectStore
+	resolver      *admission.ProjectGroupResolver
+	now           func() time.Time
 	tracer        trace.Tracer
 	problemWriter *problem.HttpWriter
 
@@ -63,24 +71,35 @@ type Handler struct {
 }
 
 // NewHandler creates a Project Handler.
-func NewHandler(logger *zap.Logger, s store.ProjectStore, pw *problem.HttpWriter, opts ...Option) *Handler {
+func NewHandler(logger *zap.Logger, s projectStore, pw *problem.HttpWriter, opts ...Option) *Handler {
 	h := &Handler{
 		logger:        logger,
 		store:         s,
 		tracer:        otel.Tracer("project/handler"),
 		problemWriter: pw,
 		postgresImage: v1.PostgresDifferentialImage,
+		now:           time.Now,
 
 		defaultBackupInterval: v1.DefaultBackupInterval,
 	}
 	for _, opt := range opts {
 		opt(h)
 	}
+	h.resolver = admission.NewProjectGroupResolver(s, h.now)
 	return h
 }
 
 // Option configures a Handler.
 type Option func(*Handler)
+
+// WithClock supplies server time for admission TTL calculation.
+func WithClock(now func() time.Time) Option {
+	return func(h *Handler) {
+		if now != nil {
+			h.now = now
+		}
+	}
+}
 
 // WithPostgresDifferentialImage replaces the image a PostgresDifferential
 // volume's service must use. An empty reference keeps the published one.
@@ -511,6 +530,10 @@ func (h *Handler) createProject(w http.ResponseWriter, r *http.Request) {
 	}
 
 	project.Spec = project.Spec.WithDefaultBackup(h.defaultBackupInterval)
+	if err := h.resolver.ResolveProject(traceCtx, &project); err != nil {
+		h.problemWriter.WriteError(traceCtx, w, err, logger)
+		return
+	}
 	if err := validateProjectSpecFor(project.Spec, h.postgresImage); err != nil {
 		h.problemWriter.WriteError(traceCtx, w, err, logger)
 		return
@@ -589,10 +612,24 @@ func (h *Handler) updateProject(w http.ResponseWriter, r *http.Request) {
 		project.Namespace = v1.DefaultNamespace
 	}
 
+	current, err := h.store.GetProject(traceCtx, name)
+	if err != nil {
+		h.problemWriter.WriteError(traceCtx, w, err, logger)
+		return
+	}
+	if err := v1.CheckProjectGroupIdentity(current, &project); err != nil {
+		h.problemWriter.WriteError(traceCtx, w, err, logger)
+		return
+	}
+
 	// The manifest is what the Project should be: leaving spec.backup out of
 	// it means the default schedule, the same as at creation, not "keep what
 	// was there before". Opting out is spec.backup.disabled.
 	project.Spec = project.Spec.WithDefaultBackup(h.defaultBackupInterval)
+	if err := h.resolver.ResolveProject(traceCtx, &project); err != nil {
+		h.problemWriter.WriteError(traceCtx, w, err, logger)
+		return
+	}
 	if err := validateProjectSpecFor(project.Spec, h.postgresImage); err != nil {
 		h.problemWriter.WriteError(traceCtx, w, err, logger)
 		return
@@ -601,20 +638,18 @@ func (h *Handler) updateProject(w http.ResponseWriter, r *http.Request) {
 	// Checked here for a clear field-level answer; the store repeats both
 	// checks on the row it writes, which is what holds against a concurrent
 	// update or an assignment landing in between.
-	if current, err := h.store.GetProject(traceCtx, name); err == nil {
-		if !v1.SameBackupItems(current.Spec, project.Spec) {
+	if !v1.SameBackupItems(current.Spec, project.Spec) {
+		h.problemWriter.WriteError(traceCtx, w,
+			handlerutil.NewValidationError("spec.backup.items", nil,
+				"spec.backup.items cannot change after the Project is created; in-place changes of backup strategy or retainFull are not supported"),
+			logger)
+		return
+	}
+	if current.Status.NodeRef != "" {
+		if refusal := v1.CheckAssignedSpecChange(current.Spec, project.Spec); refusal != nil {
 			h.problemWriter.WriteError(traceCtx, w,
-				handlerutil.NewValidationError("spec.backup.items", nil,
-					"spec.backup.items cannot change after the Project is created; in-place changes of backup strategy or retainFull are not supported"),
-				logger)
+				handlerutil.NewValidationError(refusal.Field, nil, refusal.Message), logger)
 			return
-		}
-		if current.Status.NodeRef != "" {
-			if refusal := v1.CheckAssignedSpecChange(current.Spec, project.Spec); refusal != nil {
-				h.problemWriter.WriteError(traceCtx, w,
-					handlerutil.NewValidationError(refusal.Field, nil, refusal.Message), logger)
-				return
-			}
 		}
 	}
 
