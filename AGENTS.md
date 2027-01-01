@@ -26,7 +26,7 @@ make test                     # go test -cover ./...
 make lint                     # golangci-lint, the same version CI runs
 
 # Integration tests (requires Docker — spins up a disposable PostgreSQL)
-make test-integration         # go test -v -tags e2e -timeout 120s ./test/integration/...
+make test-integration         # the e2e-tagged tests: test/integration, store, adapter, cmd
 make test-integration VERBOSE=1  # With verbose infrastructure logging
 
 # Run a single test by name

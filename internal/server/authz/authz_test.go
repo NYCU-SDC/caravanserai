@@ -12,6 +12,8 @@ import (
 	"NYCU-SDC/caravanserai/internal/server/auth"
 	"NYCU-SDC/caravanserai/internal/store"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 )
 
@@ -216,4 +218,80 @@ func mustQuery(t *testing.T, raw string) url.Values {
 		t.Fatal(err)
 	}
 	return q
+}
+
+// A node may report only under its full name, not a prefix or short host name.
+func TestRequireFenceOwnerUsesFullNodeName(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		caller    string
+		fenceNode string
+		allowed   bool
+	}{
+		{
+			name:      "identical fully qualified name",
+			caller:    "worker.east.example",
+			fenceNode: "worker.east.example",
+			allowed:   true,
+		},
+		{
+			name:      "identical short name",
+			caller:    "worker",
+			fenceNode: "worker",
+			allowed:   true,
+		},
+		{
+			name:      "same short name in different domains",
+			caller:    "worker.east.example",
+			fenceNode: "worker.west.example",
+		},
+		{
+			name:      "short caller cannot use qualified fence",
+			caller:    "worker",
+			fenceNode: "worker.east.example",
+		},
+		{
+			name:      "qualified caller cannot use short fence",
+			caller:    "worker.east.example",
+			fenceNode: "worker",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := auth.WithPrincipal(context.Background(), auth.Principal{
+				Kind: v1.APITokenKindNode,
+				Name: tc.caller,
+			})
+
+			err := RequireFenceOwner(ctx, tc.fenceNode)
+			if tc.allowed {
+				require.NoError(t, err)
+			} else {
+				require.ErrorIs(t, err, ErrForbidden)
+			}
+		})
+	}
+}
+
+// Force-deleting a Project is for admins only.
+func TestForceDeleteProjectRequiresAdmin(t *testing.T) {
+	cases := []struct {
+		name      string
+		principal *auth.Principal
+		project   string
+		wantCode  int
+		wantReach bool
+	}{
+		{"node assigned project", nodeA, "mine", http.StatusForbidden, false},
+		{"node other project", nodeA, "theirs", http.StatusForbidden, false},
+		{"node cleanup project", nodeA, "moved", http.StatusForbidden, false},
+		{"admin", admin, "mine", http.StatusOK, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			code, _, reached := serve(t, fixture(), tc.principal, http.MethodDelete,
+				"/api/v1/projects/"+tc.project+"?force=true")
+			assert.Equal(t, tc.wantCode, code, "force must not change route permissions")
+			assert.Equal(t, tc.wantReach, reached, "unauthorized deletion must not reach the handler")
+		})
+	}
 }

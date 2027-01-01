@@ -602,3 +602,39 @@ func TestRepoHostIsCleanedBeforeDockerResources(t *testing.T) {
 		assert.NotEqual(t, "pgbackrest", r.Kind(), "no repo host, no repo host kind")
 	}
 }
+
+// A cleanup with nothing left to remove still reports it, so a lost report or a
+// restarted agent does not leave the obligation owed forever.
+func TestCleanupTaskReportsResourcesRemovedWhenAlreadyClean(t *testing.T) {
+	server, resource := newCleanupCase()
+	// Resources may already be gone even though the server still needs evidence.
+	resource.held = nil
+
+	runCleanupTasks(context.Background(), server, newAssignmentCleaner(resource), nil, zap.NewNop())
+
+	assert.Equal(t, []v1.AssignmentIdentity{owedAssignment}, server.reported,
+		"an outstanding cleanup obligation must be reported even when no local resources remain")
+}
+
+// A cleanup is not reported done while any kind of resource, not only the last one,
+// is still on the node.
+func TestCleanupTaskRetainsEarlierKindUntilRemoved(t *testing.T) {
+	server, containers := newCleanupCase()
+	containers.stuck = true
+	// Proxy routes report no remaining resources, even when an earlier kind
+	// still has a container after a successful removal attempt.
+	cleaner := newAssignmentCleaner(containers, proxyRoutes{})
+
+	runCleanupTasks(context.Background(), server, cleaner, nil, zap.NewNop())
+
+	require.Len(t, containers.removed, 1, "cleanup must attempt container removal")
+	require.NotEmpty(t, containers.held, "the container must still be present")
+	require.Empty(t, server.reported, "an empty later kind must not hide a surviving container")
+
+	containers.stuck = false
+	runCleanupTasks(context.Background(), server, cleaner, nil, zap.NewNop())
+
+	require.Empty(t, containers.held)
+	require.Equal(t, []v1.AssignmentIdentity{server.tasks[0].Assignment}, server.reported,
+		"report cleanup only after all registered kinds are empty")
+}

@@ -419,3 +419,111 @@ func TestReschedulerWritesFollowTheDecision(t *testing.T) {
 		assert.Zero(t, got.Status.AssignmentGeneration)
 	})
 }
+
+// A delayed clock cleanup does not touch a newer assignment on the same node.
+func TestClearRescheduleClocksPreservesNewGenerationOnSameNode(t *testing.T) {
+	s := controllerhelper.NewSuite(t, shared.pool, shared.databaseURL, shared.logger)
+	s.TruncateAll(t)
+	ctx := context.Background()
+	projects := adapter.NewProjectStoreAdapter(s.Store)
+	const name = "clear-generation"
+	const node = "node-a"
+	recoveredAt := time.Date(2026, time.December, 23, 12, 0, 0, 0, time.UTC)
+
+	p := &v1.Project{
+		TypeMeta:   v1.TypeMeta{APIVersion: v1.APIVersion, Kind: "Project"},
+		ObjectMeta: v1.ObjectMeta{Name: name},
+		Spec: v1.ProjectSpec{
+			Services: []v1.ServiceDef{{Name: "web", Image: "nginx:alpine"}},
+		},
+		Status: v1.InitialProjectStatus(),
+	}
+	require.NoError(t, s.Store.CreateProject(ctx, p))
+	require.NoError(t, projects.SetProjectScheduled(ctx, name, p.UID, node))
+	old := snapshot(t, s, name, node)
+
+	// A later assignment on the same node has its own outage conditions.
+	// Make every timestamp eligible for removal so the generation fence is
+	// the only thing protecting this assignment from the delayed cleanup.
+	require.NoError(t, s.Store.UpdateProjectStatusWithRetry(ctx, name, func(status *v1.ProjectStatus) error {
+		status.AssignmentGeneration++
+		status.Phase = v1.ProjectPhaseRunning
+		status.Conditions = []v1.Condition{
+			{Type: v1.ConditionTypePhase, Status: v1.ConditionTrue, Reason: "ContainersRunning", LastTransitionTime: recoveredAt.Add(-time.Minute)},
+			{Type: v1.ConditionTypeNotReadyAt, Status: v1.ConditionTrue, Reason: "NodeNotReady", LastTransitionTime: recoveredAt.Add(-time.Minute)},
+			{Type: v1.ConditionTypeTakeoverRequired, Status: v1.ConditionTrue, Reason: "WorkloadStopUnconfirmed", LastTransitionTime: recoveredAt.Add(-time.Minute)},
+		}
+		return nil
+	}))
+	before, err := s.Store.GetProject(ctx, name)
+	require.NoError(t, err)
+	require.Equal(t, old.UID, before.UID)
+	require.Equal(t, old.NodeRef, before.Status.NodeRef)
+	require.Equal(t, old.AssignmentGeneration+1, before.Status.AssignmentGeneration)
+
+	// The cleanup decision was taken before the generation advanced.
+	require.NoError(t, projects.ClearRescheduleClocks(ctx, old, recoveredAt))
+	after, err := s.Store.GetProject(ctx, name)
+	require.NoError(t, err)
+	require.Equal(t, before.Status, after.Status,
+		"a stale generation must not clear the current assignment's outage conditions")
+	require.Equal(t, before.ResourceVersion, after.ResourceVersion,
+		"ignoring a stale cleanup must not write a new resource version")
+
+	// A current snapshot can still clear the eligible conditions.
+	current := snapshot(t, s, name, node)
+	require.NoError(t, projects.ClearRescheduleClocks(ctx, current, recoveredAt))
+	cleared, err := s.Store.GetProject(ctx, name)
+	require.NoError(t, err)
+	expected := before.Status
+	expected.Conditions = expected.Conditions[:1]
+	require.Equal(t, expected, cleared.Status)
+}
+
+// The outage clock restarts after a recovery heartbeat even within the same second.
+func TestSetNotReadyAtRestartsAfterHeartbeatWithinSameSecond(t *testing.T) {
+	s := controllerhelper.NewSuite(t, shared.pool, shared.databaseURL, shared.logger)
+	s.TruncateAll(t)
+
+	ctx := context.Background()
+	projects := adapter.NewProjectStoreAdapter(s.Store)
+	const name = "clock-subsecond-recovery"
+	require.NoError(t, s.Store.CreateProject(ctx, &v1.Project{
+		TypeMeta:   v1.TypeMeta{APIVersion: v1.APIVersion, Kind: "Project"},
+		ObjectMeta: v1.ObjectMeta{Name: name},
+		Status:     v1.ProjectStatus{Phase: v1.ProjectPhaseRunning, NodeRef: "node-a"},
+	}))
+	p := snapshot(t, s, name, "node-a")
+
+	second := time.Date(2026, time.December, 23, 12, 0, 0, 0, time.UTC)
+	firstOutage := second.Add(100 * time.Millisecond)
+	recoveryHeartbeat := second.Add(800 * time.Millisecond)
+	secondOutage := second.Add(time.Minute)
+
+	readClock := func() time.Time {
+		t.Helper()
+		got, err := s.Store.GetProject(ctx, name)
+		require.NoError(t, err)
+		var clocks []time.Time
+		for _, condition := range got.Status.Conditions {
+			if condition.Type == v1.ConditionTypeNotReadyAt {
+				clocks = append(clocks, condition.LastTransitionTime)
+			}
+		}
+		require.Len(t, clocks, 1)
+		return clocks[0]
+	}
+
+	require.NoError(t, projects.SetNotReadyAt(ctx, p, firstOutage, second.Add(-time.Minute)))
+	require.True(t, readClock().Equal(firstOutage), "the first outage starts its clock")
+
+	// Recovery happened later in the same second as the old clock. Even if
+	// cleanup has not removed that clock, the next outage gets a full grace period.
+	require.NoError(t, projects.SetNotReadyAt(ctx, p, secondOutage, recoveryHeartbeat))
+	require.True(t, readClock().Equal(secondOutage),
+		"a clock predating the recovery heartbeat must restart, including within one second")
+
+	// Repeated observations of this outage must retain its original start.
+	require.NoError(t, projects.SetNotReadyAt(ctx, p, secondOutage.Add(time.Minute), recoveryHeartbeat))
+	require.True(t, readClock().Equal(secondOutage), "the clock must not restart within one outage")
+}

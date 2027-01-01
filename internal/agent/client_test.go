@@ -229,3 +229,26 @@ func TestListProjectsAssignedToNodeRequestsCompleteOwnershipSnapshot(t *testing.
 	require.Len(t, projects, 1)
 	assert.Equal(t, v1.ProjectPhaseFailed, projects[0].Status.Phase)
 }
+
+// A refused ownership listing is an error, not an empty list that would make the
+// agent treat every local Project as lost.
+func TestClient_ForbiddenOwnershipSnapshotRemainsAnError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodGet, r.Method)
+		assert.Equal(t, "/api/v1/projects", r.URL.Path)
+		assert.Equal(t, "node-1", r.URL.Query().Get("nodeRef"))
+		assert.Equal(t, "Bearer cara_node", r.Header.Get("Authorization"))
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		// A valid JSON error must not become a successful empty snapshot.
+		_, _ = w.Write([]byte(`{"error":"forbidden"}`))
+	}))
+	t.Cleanup(server.Close)
+
+	client := NewClient(zap.NewNop(), server.URL, "node-1")
+	client.SetToken("cara_node")
+	projects, err := client.ListProjectsAssignedToNode(context.Background())
+
+	require.ErrorContains(t, err, "403 Forbidden")
+	assert.Nil(t, projects, "a denied ownership snapshot must not return projects")
+}

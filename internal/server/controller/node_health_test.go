@@ -6,6 +6,7 @@ import (
 	"time"
 
 	v1 "NYCU-SDC/caravanserai/api/v1"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
@@ -105,4 +106,38 @@ func TestNodeHealthReconcile(t *testing.T) {
 		assert.False(t, res.Requeue)
 		assert.Empty(t, s.SetNodeStateCalls)
 	})
+}
+
+// The heartbeat timeout is exclusive: at T a node is still Ready, at T+1ns it is not.
+func TestNodeHeartbeatTimeoutBoundary(t *testing.T) {
+	tests := []struct {
+		name  string
+		state v1.NodeState
+		age   time.Duration
+		want  v1.NodeState // empty: the state must not be written
+	}{
+		{"Ready just before the timeout stays Ready", v1.NodeStateReady, NodeHeartbeatTimeout - 1, ""},
+		{"Ready exactly at the timeout stays Ready", v1.NodeStateReady, NodeHeartbeatTimeout, ""},
+		{"Ready just past the timeout becomes NotReady", v1.NodeStateReady, NodeHeartbeatTimeout + 1, v1.NodeStateNotReady},
+		{"NotReady just before the timeout recovers", v1.NodeStateNotReady, NodeHeartbeatTimeout - 1, v1.NodeStateReady},
+		{"NotReady exactly at the timeout recovers", v1.NodeStateNotReady, NodeHeartbeatTimeout, v1.NodeStateReady},
+		{"NotReady just past the timeout stays NotReady", v1.NodeStateNotReady, NodeHeartbeatTimeout + 1, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			clk := newFakeClock()
+			s := newFakeNodeStore()
+			s.nodes["node-1"] = NodeStatusSnapshot{LastHeartbeat: clk.Time.Add(-tt.age), State: tt.state}
+			ctrl := NewNodeHealthController(zap.NewNop(), s, nil, WithClock(clk))
+
+			_, err := ctrl.Reconcile(context.Background(), "node-1")
+			require.NoError(t, err)
+			if tt.want == "" {
+				assert.Empty(t, s.SetNodeStateCalls)
+				return
+			}
+			require.Len(t, s.SetNodeStateCalls, 1)
+			assert.Equal(t, tt.want, s.SetNodeStateCalls[0].State)
+		})
+	}
 }
