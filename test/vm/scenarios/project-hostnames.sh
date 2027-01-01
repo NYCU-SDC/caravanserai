@@ -1,9 +1,9 @@
 # shellcheck shell=bash
-# vmtest-proves: A device on the Headscale overlay opens a Project at http://<hostname>/, the name follows the Project to another Node, hostnames outside the base domain are not published, and a deleted Project's name is gone (CARA-128)
+# vmtest-proves: A device on the Headscale overlay opens a Project at http://<hostname>/, the name follows the Project to another Node, hostnames outside the base domain are not published, a deleted Project's name is gone, and a ProjectGroup preview opens at its generated hostname until its TTL removes it (CARA-128, CARA-153)
 # vmtest-needs:
 # vmtest-server-env: GRACE_EXPIRED_RELEASE=true RUNNING_GRACE_PERIOD=1m
 # vmtest-power-offs: 0
-# vmtest-minutes: 12
+# vmtest-minutes: 15
 # vmtest-enrol: auto
 
 P=hostname-web
@@ -119,6 +119,56 @@ if wait_for 120 "the name is gone" name_gone; then
 	observe "S6 seconds from delete to the name not resolving" "$((SECONDS - t0))"
 fi
 expect "S6 the name no longer resolves" "" "$(resolved "$HOST")"
+
+log "--- S7: a ProjectGroup preview opens at its generated name, then expires"
+PV=hostname-pr-99
+PV_HOST=web.pr-99.preview.sdc.test
+srv "cat > /tmp/$PV-group.yaml" <<YAML
+apiVersion: caravanserai/v1
+kind: ProjectGroup
+metadata:
+  name: hostname-preview
+spec:
+  baseDomain: preview.sdc.test
+  lifecycle:
+    ttlByEnvironment:
+      preview: 2m
+YAML
+srv "cat > /tmp/$PV.yaml" <<YAML
+apiVersion: caravanserai/v1
+kind: Project
+metadata:
+  name: $PV
+  labels:
+    caravanserai.io/environment: preview
+    caravanserai.io/variant: pr-99
+spec:
+  groupRef: hostname-preview
+  size: Small
+  services:
+    - name: web
+      image: busybox:1.36
+      command: ["sh", "-c", "mkdir -p /www && echo hello-from-cara > /www/index.html && exec httpd -f -p 80 -h /www"]
+  ingress:
+    - name: web
+      target: {service: web, port: 80}
+YAML
+preview_opens() { [[ "$(page "$PV_HOST")" == hello-from-cara ]]; }
+preview_gone() { [[ -z "$(resolved "$PV_HOST")" ]] && ! project "$PV" >/dev/null; }
+ctl "apply -f /tmp/$PV-group.yaml" >/dev/null
+t0=$SECONDS
+ctl "apply -f /tmp/$PV.yaml" >/dev/null
+if wait_for 110 "the device opens http://$PV_HOST/" preview_opens; then
+	observe "S7 seconds from apply to the preview opening" "$((SECONDS - t0))"
+fi
+expect "S7 the preview opens at the name the Group generates" hello-from-cara "$(page "$PV_HOST")"
+if wait_for 240 "the preview and its name are gone" preview_gone; then
+	observe "S7 seconds from apply to the 2m preview being gone" "$((SECONDS - t0))"
+fi
+expect "S7 the expired preview's name no longer resolves" "" "$(resolved "$PV_HOST")"
+expect "S7 the expired preview has no container left" 0 \
+	"$(for v in "${VMTEST_NODE_VMS[@]}"; do vm "$v" "sudo docker ps -aq --filter label=cara.project=$PV"; done | grep -c .)"
+ctl "delete projectgroup hostname-preview" >/dev/null
 
 log "--- cleanup"
 srv "sudo docker logs vt-headscale" >"$VMTEST_OUT/logs/headscale.log" 2>&1
