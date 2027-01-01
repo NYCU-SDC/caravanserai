@@ -187,7 +187,7 @@ func TestDNSRecordsStableAcrossRestart(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "extra-records.json")
 	newCtrl := func() *controller.DNSRecordsController {
 		c, err := controller.NewDNSRecordsController(s.Logger, adapter.NewDNSStoreAdapter(s.Store), nil,
-			path, dnsTestHostname)
+			path, controller.HostnamesUnder("cara.test"))
 		require.NoError(t, err)
 		return c
 	}

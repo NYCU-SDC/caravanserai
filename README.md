@@ -590,6 +590,8 @@ rejected.
 | Pre-auth key file | `--preauth-key-file` | `HEADSCALE_PREAUTH_KEY_FILE` / `preauth_key_file` | Path to a file holding the key; the key is never logged |
 | Overlay hostname | `--overlay-hostname` | `OVERLAY_HOSTNAME` / `overlay_hostname` | Optional; defaults to the node name |
 
+The agent keeps its overlay keys in `<data_root>/overlay`.
+
 > The dev Headscale listens on host port `8082`; the agent ingress proxy
 > defaults to `:8081`. The two no longer clash, so no `--proxy-listen-addr`
 > override is needed when running an agent on the same host.
@@ -622,7 +624,7 @@ transport that cannot reach the overlay once overlay is requested.
 | Control-plane URL | `--headscale-url` | `HEADSCALE_URL` / `headscale_url` | Enables overlay when set |
 | Pre-auth key file | `--preauth-key-file` | `HEADSCALE_PREAUTH_KEY_FILE` / `preauth_key_file` | Path to a file holding the key; the key is never logged |
 | Overlay hostname | `--overlay-hostname` | `OVERLAY_HOSTNAME` / `overlay_hostname` | Optional; defaults to `cara-server` |
-| Overlay state dir | `--overlay-state-dir` | `OVERLAY_STATE_DIR` / `overlay_state_dir` | Optional; defaults to a `cara-server`-specific dir. Set this when running server and agent on the same host so their tsnet state does not collide |
+| Overlay state dir | `--overlay-state-dir` | `OVERLAY_STATE_DIR` / `overlay_state_dir` | Optional; defaults to a `cara-server` directory under the user's config directory. A systemd service has none, so the package sets it |
 
 #### Opening a Project by its hostname
 

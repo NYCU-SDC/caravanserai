@@ -123,6 +123,7 @@ func main() {
 			ControlURL:     cfg.HeadscaleURL,
 			PreauthKeyFile: cfg.PreauthKeyFile,
 			Hostname:       overlayHostname,
+			StateDir:       filepath.Join(cfg.DataRoot, "overlay"),
 		}, logger)
 		if err != nil {
 			logger.Fatal("Invalid overlay configuration", zap.Error(err))
