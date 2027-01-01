@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"html/template"
+	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -75,6 +76,17 @@ func NewServer(logger *zap.Logger, listenAddr string, routes *RouteTable) *Serve
 func (s *Server) ListenAndServe() error {
 	s.logger.Info("Proxy server listening", zap.String("addr", s.httpServer.Addr))
 	err := s.httpServer.ListenAndServe()
+	if err == http.ErrServerClosed {
+		return nil
+	}
+	return err
+}
+
+// Serve serves the proxy on ln in addition to the listen address. Shutdown
+// closes it too.
+func (s *Server) Serve(ln net.Listener) error {
+	s.logger.Info("Proxy server listening", zap.String("addr", ln.Addr().String()))
+	err := s.httpServer.Serve(ln)
 	if err == http.ErrServerClosed {
 		return nil
 	}

@@ -1,7 +1,9 @@
 package proxy
 
 import (
+	"context"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -142,4 +144,37 @@ func TestServer_HostWithPort(t *testing.T) {
 	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
+}
+
+// The overlay listener is served next to the configured address, and one
+// Shutdown must close both.
+func TestServer_ServesAnExtraListenerUntilShutdown(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("hello from backend"))
+	}))
+	defer backend.Close()
+
+	rt := NewRouteTable(zap.NewNop())
+	rt.mu.Lock()
+	rt.routes["app.example.com"] = backend.URL
+	rt.mu.Unlock()
+
+	srv := NewServer(zap.NewNop(), ":0", rt)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	served := make(chan error, 1)
+	go func() { served <- srv.Serve(ln) }()
+
+	req, err := http.NewRequest(http.MethodGet, "http://"+ln.Addr().String()+"/", nil)
+	require.NoError(t, err)
+	req.Host = "app.example.com"
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	body, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+	assert.Equal(t, "hello from backend", string(body))
+
+	require.NoError(t, srv.Shutdown(context.Background()))
+	assert.NoError(t, <-served)
 }
