@@ -31,9 +31,10 @@ opens() { [[ "$(page)" == hello-from-cara ]]; }
 client_online() { srv "sudo docker exec vt-client tailscale status" 2>/dev/null | grep -q node-a; }
 
 # Put back at the end, so the scenarios after this one start from the harness's setup.
-SAVED=/opt/cara-vmtest/before-node-join.env
-srv "sudo install -d ${SAVED%/*} && sudo cp -p /etc/cara/server.env $SAVED"
-for v in "$va" "$vb"; do vm "$v" "sudo install -d ${SAVED%/*} && sudo cp -p /etc/cara/agent.env $SAVED"; done
+# The whole directory: the settings name files beside them.
+SAVED=/opt/cara-vmtest/etc-cara-before-node-join
+srv "sudo install -d ${SAVED%/*} && sudo cp -a /etc/cara $SAVED"
+for v in "$va" "$vb"; do vm "$v" "sudo install -d ${SAVED%/*} && sudo cp -a /etc/cara $SAVED"; done
 
 log "--- J1: cara-server gets Headscale and the Nodes' object store; the Nodes get nothing"
 srv "sudo install -d $HS_DIR && sudo mkdir -p ${RECORDS%/*} && echo '[]' | sudo tee $RECORDS >/dev/null"
@@ -146,9 +147,9 @@ for node in node-a node-b; do
 	ctl "node revoke $node" >/dev/null || true
 	vm "$v" "sudo apt-get purge -y -qq cara-agent >/dev/null 2>&1; sudo rm -rf /etc/cara /var/lib/cara"
 	install_package "$v" "$bin" cara-agent
-	vm "$v" "sudo mv $SAVED /etc/cara/agent.env"
+	vm "$v" "sudo rm -rf /etc/cara && sudo mv $SAVED /etc/cara"
 done
 srv "sudo docker logs vt-headscale" >"$VMTEST_OUT/logs/headscale.log" 2>&1
 srv "sudo docker rm -f vt-client vt-headscale >/dev/null 2>&1; sudo docker volume rm vt-headscale >/dev/null 2>&1" || true
-srv "sudo mv $SAVED /etc/cara/server.env && sudo systemctl restart cara-server"
+srv "sudo rm -rf /etc/cara && sudo mv $SAVED /etc/cara && sudo systemctl restart cara-server"
 wait_for 90 "cara-server healthy" server_up
