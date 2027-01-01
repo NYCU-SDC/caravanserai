@@ -2,7 +2,7 @@
 
 PostgreSQL 16 with pgBackRest and `tini`. Users run it for any database whose Managed volume uses the `PostgresDifferential` backup strategy, and each Node's pgBackRest repo host runs from it as well.
 
-Current versions: base `postgres:16-trixie`, pgBackRest `2.59.3-1.pgdg13+1`.
+Current versions: base `postgres:16-trixie`, pgBackRest `2.60.2-1.pgdg13+1`.
 
 ```bash
 make build-cara-postgres-image
@@ -61,7 +61,7 @@ Retention, bundling and block-incremental settings (`repo1-retention-full`, `rep
 | What | How |
 |---|---|
 | PostgreSQL minor | Run the workflow by hand. The base tag `postgres:16-trixie` follows the latest 16.x |
-| pgBackRest | Change `PGBACKREST_VERSION` in the Dockerfile to a version in the PGDG `trixie-pgdg` repository for both amd64 and arm64, and merge. Every Node must then pull the new image, because the repo host and the databases must agree |
+| pgBackRest | Change `PGBACKREST_VERSION` in the Dockerfile to a version PGDG publishes for both amd64 and arm64, and merge. The build also reads the `trixie-pgdg-archive` repository, so a version that has left `trixie-pgdg` still installs. Every Node must then pull the new image, because the repo host and the databases must agree |
 | Debian release | Change the base tag and the `pgdgNN` suffix of `PGBACKREST_VERSION` together; the package is built per release |
 | PostgreSQL major | A new image directory and reference (for example `17/`), not an edit here. PGDATA is not compatible across majors |
 
