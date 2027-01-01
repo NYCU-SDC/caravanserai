@@ -8,6 +8,8 @@ import (
 	"os"
 	"time"
 
+	v1 "NYCU-SDC/caravanserai/api/v1"
+
 	configutil "github.com/NYCU-SDC/summer/pkg/config"
 	"github.com/joho/godotenv"
 	"gopkg.in/yaml.v3"
@@ -47,6 +49,16 @@ type Config struct {
 	// HeadscaleUser is the Headscale user new pre-auth keys are created under.
 	// Defaults to "cara-node".
 	HeadscaleUser string `yaml:"headscale_user" envconfig:"HEADSCALE_USER"`
+
+	// DNSRecordsFile is the Headscale extra records file cara-server writes
+	// (CARA-128). Setting it publishes each Project's ingress hostname to the
+	// devices on the overlay; empty publishes nothing. Headscale must read the
+	// same file through dns.extra_records_path.
+	DNSRecordsFile string `yaml:"dns_records_file" envconfig:"DNS_RECORDS_FILE"`
+	// DNSBaseDomain limits which hostnames are published: only names below it.
+	// Required with DNSRecordsFile, because a published name overrides public
+	// DNS on every overlay device.
+	DNSBaseDomain string `yaml:"dns_base_domain" envconfig:"DNS_BASE_DOMAIN"`
 
 	// TerminatingTimeout is how long a Terminating Project's Node may stay
 	// NotReady before the Project is marked TerminationBlocked. Zero means the
@@ -188,6 +200,8 @@ func FromEnv(cfg *Config, logger *LogBuffer) (*Config, error) {
 		HeadscaleAPIURL:     os.Getenv("HEADSCALE_API_URL"),
 		HeadscaleAPIKey:     os.Getenv("HEADSCALE_API_KEY"),
 		HeadscaleUser:       os.Getenv("HEADSCALE_USER"),
+		DNSRecordsFile:      os.Getenv("DNS_RECORDS_FILE"),
+		DNSBaseDomain:       os.Getenv("DNS_BASE_DOMAIN"),
 		BreakGlassTokenFile: os.Getenv("BREAK_GLASS_TOKEN_FILE"),
 		GraceExpiredRelease: os.Getenv("GRACE_EXPIRED_RELEASE") == "true",
 
@@ -245,6 +259,8 @@ func FromFlags(cfg *Config) (*Config, error) {
 	flag.StringVar(&flagConfig.HeadscaleAPIURL, "headscale-api-url", "", "Headscale management API URL (enables overlay admin endpoints)")
 	flag.StringVar(&flagConfig.HeadscaleAPIKey, "headscale-api-key", "", "Headscale management API key")
 	flag.StringVar(&flagConfig.HeadscaleUser, "headscale-user", "", "Headscale user new pre-auth keys are created under (default: cara-node)")
+	flag.StringVar(&flagConfig.DNSRecordsFile, "dns-records-file", "", "Headscale extra records file to publish Project hostnames in (needs dns-base-domain)")
+	flag.StringVar(&flagConfig.DNSBaseDomain, "dns-base-domain", "", "publish only hostnames below this domain")
 	flag.DurationVar(&flagConfig.TerminatingTimeout, "terminating-timeout", 0, "how long a Terminating project's node may be NotReady before the deletion is reported blocked (default: 10m)")
 	flag.DurationVar(&flagConfig.RunningGracePeriod, "running-grace-period", 0, "how long a Running Project may stay on a NotReady node before its release is attempted (default: 3m)")
 	flag.BoolVar(&flagConfig.GraceExpiredRelease, "grace-expired-release", false, "move Projects off a node that stayed NotReady past the grace period; one with a Managed volume needs a committed backup")
@@ -289,6 +305,21 @@ func (c *Config) ResolvedServerID() (string, error) {
 		return "", errors.New("server_id is empty and the hostname is empty")
 	}
 	return host, nil
+}
+
+// validateDNS checks the DNS settings: both or neither, so a server never
+// publishes names without a limit, or silently publishes none.
+func (c *Config) validateDNS() error {
+	if c.DNSRecordsFile == "" && c.DNSBaseDomain == "" {
+		return nil
+	}
+	if c.DNSRecordsFile == "" || c.DNSBaseDomain == "" {
+		return errors.New("dns_records_file and dns_base_domain must be set together")
+	}
+	if !v1.ValidDomain(c.DNSBaseDomain) {
+		return fmt.Errorf("dns_base_domain %q must be a lowercase DNS domain", c.DNSBaseDomain)
+	}
+	return nil
 }
 
 // validateLease checks the leader lease settings: all or nothing, so a

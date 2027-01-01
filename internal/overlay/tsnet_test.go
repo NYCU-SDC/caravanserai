@@ -54,21 +54,27 @@ func TestNewTsnetClient_ConfigValidation(t *testing.T) {
 	}{
 		{
 			name: "complete config",
-			cfg:  TsnetConfig{ControlURL: "http://localhost:8081", PreauthKeyFile: "/tmp/key", Hostname: "node-1"},
+			cfg:  TsnetConfig{ControlURL: "http://localhost:8081", PreauthKeyFile: "/tmp/key", Hostname: "node-1", StateDir: "/tmp/state"},
 		},
 		{
 			name:    "missing control URL",
-			cfg:     TsnetConfig{PreauthKeyFile: "/tmp/key", Hostname: "node-1"},
+			cfg:     TsnetConfig{PreauthKeyFile: "/tmp/key", Hostname: "node-1", StateDir: "/tmp/state"},
 			wantErr: true,
 		},
 		{
 			name:    "missing key file",
-			cfg:     TsnetConfig{ControlURL: "http://localhost:8081", Hostname: "node-1"},
+			cfg:     TsnetConfig{ControlURL: "http://localhost:8081", Hostname: "node-1", StateDir: "/tmp/state"},
 			wantErr: true,
 		},
 		{
 			name:    "missing hostname",
-			cfg:     TsnetConfig{ControlURL: "http://localhost:8081", PreauthKeyFile: "/tmp/key"},
+			cfg:     TsnetConfig{ControlURL: "http://localhost:8081", PreauthKeyFile: "/tmp/key", StateDir: "/tmp/state"},
+			wantErr: true,
+		},
+		{
+			// A systemd service has no HOME to derive a default from.
+			name:    "missing state directory",
+			cfg:     TsnetConfig{ControlURL: "http://localhost:8081", PreauthKeyFile: "/tmp/key", Hostname: "node-1"},
 			wantErr: true,
 		},
 	}
@@ -94,6 +100,7 @@ func TestTsnetClient_HTTPTransport(t *testing.T) {
 		ControlURL:     "http://localhost:8081",
 		PreauthKeyFile: "/tmp/key",
 		Hostname:       "cara-server",
+		StateDir:       "/tmp/state",
 	}, zap.NewNop())
 	require.NoError(t, err)
 
@@ -113,6 +120,7 @@ func TestTsnetClient_CloseBeforeJoin(t *testing.T) {
 		ControlURL:     "http://localhost:8081",
 		PreauthKeyFile: "/tmp/key",
 		Hostname:       "node-1",
+		StateDir:       "/tmp/state",
 	}, zap.NewNop())
 	require.NoError(t, err)
 	assert.NoError(t, c.Close())
