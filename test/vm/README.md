@@ -67,6 +67,7 @@ Available: `vm`, `srv`, `api`, `ctl`, `wait_for`, `expect`, `observe`, `power_of
 | Scenario | Ported from |
 |---|---|
 | `join-tokens` | the 2026-11-06 CARA-138 trial |
+| `node-join` | new with `cara-agent join` |
 | `packages` | new with CARA-143; run it after `join-tokens` when both are given |
 | `node-authz` | new with CARA-140 |
 | `spec-update` | new with CARA-134 |

@@ -2530,6 +2530,32 @@ func (s *Store) CreateNodeJoinToken(ctx context.Context, nodeName, tokenHash, cr
 	return t, nil
 }
 
+// usableNodeJoinToken returns the join token with joinHash when it enrols
+// nodeName at now. suffix is appended to the query, for a row lock.
+func usableNodeJoinToken(ctx context.Context, q interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}, joinHash, nodeName string, now time.Time, suffix string) (v1.NodeJoinToken, error) {
+	join, err := scanNodeJoinToken(q.QueryRow(ctx, `
+		SELECT `+nodeJoinTokenColumns+` FROM node_join_tokens
+		WHERE token_hash = $1 AND used_at IS NULL AND revoked_at IS NULL AND expires_at > $2 `+suffix, joinHash, now.UTC()))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return v1.NodeJoinToken{}, store.ErrNotFound
+	}
+	if err != nil {
+		return v1.NodeJoinToken{}, fmt.Errorf("postgres: look up join token: %w", err)
+	}
+	if join.NodeName != nodeName {
+		return v1.NodeJoinToken{}, fmt.Errorf("%w: join token %d is for node %q, not %q", store.ErrWrongNode, join.ID, join.NodeName, nodeName)
+	}
+	return join, nil
+}
+
+// CheckNodeJoinToken implements store.APITokenStore.
+func (s *Store) CheckNodeJoinToken(ctx context.Context, joinHash, nodeName string, now time.Time) error {
+	_, err := usableNodeJoinToken(ctx, s.pool, joinHash, nodeName, now, "")
+	return err
+}
+
 // RedeemNodeJoinToken implements store.APITokenStore.
 func (s *Store) RedeemNodeJoinToken(ctx context.Context, joinHash, nodeName, nodeTokenHash string, now time.Time) (v1.APIToken, error) {
 	tx, err := s.pool.Begin(ctx)
@@ -2541,18 +2567,9 @@ func (s *Store) RedeemNodeJoinToken(ctx context.Context, joinHash, nodeName, nod
 
 	// FOR UPDATE makes two concurrent redemptions of one token serialise, and
 	// the second then sees used_at set.
-	join, err := scanNodeJoinToken(tx.QueryRow(ctx, `
-		SELECT `+nodeJoinTokenColumns+` FROM node_join_tokens
-		WHERE token_hash = $1 AND used_at IS NULL AND revoked_at IS NULL AND expires_at > $2
-		FOR UPDATE`, joinHash, now.UTC()))
-	if errors.Is(err, pgx.ErrNoRows) {
-		return v1.APIToken{}, store.ErrNotFound
-	}
+	join, err := usableNodeJoinToken(ctx, tx, joinHash, nodeName, now, "FOR UPDATE")
 	if err != nil {
-		return v1.APIToken{}, fmt.Errorf("postgres: look up join token: %w", err)
-	}
-	if join.NodeName != nodeName {
-		return v1.APIToken{}, fmt.Errorf("%w: join token %d is for node %q, not %q", store.ErrWrongNode, join.ID, join.NodeName, nodeName)
+		return v1.APIToken{}, err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE node_join_tokens SET used_at = $2 WHERE id = $1`, join.ID, now.UTC()); err != nil {
 		return v1.APIToken{}, fmt.Errorf("postgres: mark join token %d used: %w", join.ID, err)

@@ -92,6 +92,8 @@ var nodeRoutes = map[string]rule{
 	// The handler checks that the registered name is the caller's (CARA-138).
 	"POST /api/v1/nodes": allowRoute,
 
+	// "cara-agent join" waits for its own Node to be Ready.
+	"GET /api/v1/nodes/{name}":                     ownNode,
 	"POST /api/v1/nodes/{name}/heartbeat":          ownNode,
 	"GET /api/v1/nodes/{name}/cleanup-obligations": ownNode,
 

@@ -12,8 +12,8 @@ maintainer: NYCU-SDC <https://github.com/NYCU-SDC/caravanserai>
 homepage: https://github.com/NYCU-SDC/caravanserai
 description: |-
   Caravanserai Node agent.
-  Installed disabled: set SERVER_URL in /etc/cara/agent.env, put a join token
-  in /etc/cara/join-token, then systemctl enable --now cara-agent.
+  Installed disabled: run "cara-agent join --server <address> --node <name>"
+  with a join token from "caractl node token create <name>".
 contents:
   - src: bin/cara-agent
     dst: /usr/bin/cara-agent

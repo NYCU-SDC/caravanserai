@@ -110,7 +110,7 @@ func Resolve(ctx context.Context, cfg Config, joiner Joiner, logger *zap.Logger)
 		}
 		return "", err
 	}
-	if err := keep(cfg.Dir, token, hash(joinToken)); err != nil {
+	if err := Keep(cfg.Dir, token, joinToken); err != nil {
 		return "", err
 	}
 	logger.Info("Node enrolled; its token is kept for later starts", zap.String("dir", cfg.Dir))
@@ -162,18 +162,19 @@ func readKept(dir string) (keptIdentity, error) {
 	}, nil
 }
 
-// keep writes the Node token and the join token's hash. Each file is written to
+// Keep writes the Node token that joinToken was traded for, and joinToken's
+// hash, to dir, where Resolve finds them. Each file is written to
 // a temporary name and renamed, so a crash leaves the old file or the new one.
 // The token goes first: a crash between the two then re-joins with the same,
 // now used, join token, which is refused, and the new token is kept.
-func keep(dir, token, joinedWith string) error {
+func Keep(dir, token, joinToken string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("create identity directory: %w", err)
 	}
 	if err := writeAtomic(filepath.Join(dir, nodeTokenFile), token+"\n"); err != nil {
 		return fmt.Errorf("keep Node token: %w", err)
 	}
-	if err := writeAtomic(filepath.Join(dir, joinedWithFile), joinedWith+"\n"); err != nil {
+	if err := writeAtomic(filepath.Join(dir, joinedWithFile), hash(joinToken)+"\n"); err != nil {
 		return fmt.Errorf("keep join token hash: %w", err)
 	}
 	return nil

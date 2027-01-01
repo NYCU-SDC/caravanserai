@@ -79,11 +79,40 @@ type NodeJoinTokenCreated struct {
 	Token         string `json:"token" yaml:"token"`
 }
 
+// NodeJoinRequest is the optional body of POST /api/v1/nodes/{name}/join.
+type NodeJoinRequest struct {
+	// WithSettings also asks for what the Node needs to run: its overlay key
+	// and object store. "cara-agent join" sets it; an Agent that trades
+	// JOIN_TOKEN_FILE itself has its settings already.
+	WithSettings bool `json:"withSettings,omitempty" yaml:"withSettings,omitempty"`
+}
+
 // NodeJoined is the response to POST /api/v1/nodes/{name}/join: the Node token
-// the Agent uses from then on.
+// the Agent uses from then on, and the settings a NodeJoinRequest asked for.
+// Each setting is nil when cara-server has none to give.
 type NodeJoined struct {
-	APIToken `json:",inline" yaml:",inline"`
-	Token    string `json:"token" yaml:"token"`
+	APIToken    `json:",inline" yaml:",inline"`
+	Token       string           `json:"token" yaml:"token"`
+	Overlay     *NodeOverlay     `json:"overlay,omitempty" yaml:"overlay,omitempty"`
+	ObjectStore *NodeObjectStore `json:"objectStore,omitempty" yaml:"objectStore,omitempty"`
+}
+
+// NodeOverlay is how a joining Node gets onto the Headscale overlay. PreauthKey
+// works once, for that Node, and only for some minutes.
+type NodeOverlay struct {
+	HeadscaleURL string `json:"headscaleURL" yaml:"headscaleURL"`
+	PreauthKey   string `json:"preauthKey" yaml:"preauthKey"`
+}
+
+// NodeObjectStore is the object store a Node keeps Managed volume backups in.
+type NodeObjectStore struct {
+	Endpoint  string `json:"endpoint" yaml:"endpoint"`
+	Bucket    string `json:"bucket" yaml:"bucket"`
+	Region    string `json:"region,omitempty" yaml:"region,omitempty"`
+	AccessKey string `json:"accessKey" yaml:"accessKey"`
+	SecretKey string `json:"secretKey" yaml:"secretKey"`
+	// CACert is the PEM certificate of a private CA the endpoint uses.
+	CACert string `json:"caCert,omitempty" yaml:"caCert,omitempty"`
 }
 
 // NodeTokensRevoked is the response to DELETE /api/v1/nodes/{name}/tokens.

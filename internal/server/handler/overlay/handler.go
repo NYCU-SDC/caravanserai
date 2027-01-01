@@ -121,47 +121,50 @@ func (h *Handler) createPreAuthKey(w http.ResponseWriter, r *http.Request) {
 		ttl = parsed
 	}
 
-	key, err := h.hs.CreatePreAuthKey(traceCtx, headscale.CreatePreAuthKeyRequest{
+	key, err := h.IssuePreAuthKey(traceCtx, req.Node, ttl)
+	if err != nil {
+		logger.Error("Issuing a pre-auth key failed", zap.String("node", req.Node), zap.Error(err))
+		h.problemWriter.WriteError(traceCtx, w, err, logger)
+		return
+	}
+	handlerutil.WriteJSONResponse(w, http.StatusCreated, v1.PreAuthKeyResponse{
+		Key:        key.Key,
+		Expiration: key.Expiration,
+	})
+}
+
+// IssuePreAuthKey issues a single-use Headscale pre-auth key for node that works
+// for ttl, and records which Node it is for. An empty node records nothing. It
+// must not be called without Headscale admin credentials.
+func (h *Handler) IssuePreAuthKey(ctx context.Context, node string, ttl time.Duration) (headscale.PreAuthKey, error) {
+	key, err := h.hs.CreatePreAuthKey(ctx, headscale.CreatePreAuthKeyRequest{
 		User:       h.user,
 		Reusable:   false,
 		Ephemeral:  false,
 		Expiration: time.Now().Add(ttl),
 	})
 	if err != nil {
-		// Log the target node, never the key itself.
-		logger.Error("CreatePreAuthKey failed", zap.String("node", req.Node), zap.Error(err))
-		h.problemWriter.WriteError(traceCtx, w, err, logger)
-		return
+		return headscale.PreAuthKey{}, err
 	}
 
 	// Record the durable key -> Cara Node mapping (CARA-68) so the agent's
 	// first heartbeat can be bound to the intended node. Only the hash and a
-	// short prefix are stored; the full key is never persisted or logged. When
-	// no target node was given there is nothing to map, so the mapping is
-	// skipped and the key is still returned.
+	// short prefix are stored; the full key is never persisted or logged.
 	hash, prefix := keyref.Hash(key.Key)
-	if h.keys != nil && req.Node != "" {
-		if err := h.keys.CreatePreAuthKey(traceCtx, &store.PreAuthKey{
+	if h.keys != nil && node != "" {
+		if err := h.keys.CreatePreAuthKey(ctx, &store.PreAuthKey{
 			KeyHash:      hash,
 			KeyPrefix:    prefix,
-			CaraNodeName: req.Node,
+			CaraNodeName: node,
 			Expiration:   key.Expiration,
 			State:        store.PreAuthKeyStateActive,
 		}); err != nil {
-			logger.Error("Persist pre-auth key mapping failed",
-				zap.String("node", req.Node), zap.String("key_prefix", prefix), zap.Error(err))
-			h.problemWriter.WriteError(traceCtx, w,
-				fmt.Errorf("issued key but failed to persist its node mapping: %w", err), logger)
-			return
+			return headscale.PreAuthKey{}, fmt.Errorf("issued key %s but failed to persist its node mapping: %w", prefix, err)
 		}
 	}
-
-	logger.Info("Issued Headscale pre-auth key",
-		zap.String("node", req.Node), zap.String("user", h.user), zap.String("key_prefix", prefix))
-	handlerutil.WriteJSONResponse(w, http.StatusCreated, v1.PreAuthKeyResponse{
-		Key:        key.Key,
-		Expiration: key.Expiration,
-	})
+	logutil.WithContext(ctx, h.logger).Info("Issued Headscale pre-auth key",
+		zap.String("node", node), zap.String("user", h.user), zap.String("key_prefix", prefix))
+	return key, nil
 }
 
 func (h *Handler) listNodes(w http.ResponseWriter, r *http.Request) {

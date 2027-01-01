@@ -149,6 +149,10 @@ type APITokenStore interface {
 	// an Agent as nodeName until expiresAt (CARA-138).
 	CreateNodeJoinToken(ctx context.Context, nodeName, tokenHash, createdBy string, expiresAt time.Time) (v1.NodeJoinToken, error)
 
+	// CheckNodeJoinToken returns the error RedeemNodeJoinToken would refuse
+	// this join token with at now, or nil, without using it.
+	CheckNodeJoinToken(ctx context.Context, joinHash, nodeName string, now time.Time) error
+
 	// RedeemNodeJoinToken trades the join token with joinHash for a Node token
 	// stored by nodeTokenHash, in one transaction, so a join token is redeemed
 	// at most once. It returns ErrNotFound when the join token is unknown,

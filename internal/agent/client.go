@@ -152,16 +152,27 @@ var ErrJoinRefused = errors.New("cara-server refused the join token")
 // returns the Node token. Call it before SetToken. A refusal wraps
 // ErrJoinRefused; any other error may succeed on retry.
 func (c *Client) Join(ctx context.Context, joinToken string) (string, error) {
+	joined, err := c.join(ctx, joinToken, nil)
+	return joined.Token, err
+}
+
+// JoinWithSettings is Join, and also returns the overlay key and object store
+// cara-server has for this Node.
+func (c *Client) JoinWithSettings(ctx context.Context, joinToken string) (v1.NodeJoined, error) {
+	return c.join(ctx, joinToken, []byte(`{"withSettings":true}`))
+}
+
+func (c *Client) join(ctx context.Context, joinToken string, reqBody []byte) (v1.NodeJoined, error) {
 	url := c.serverURL + "/api/v1/nodes/" + c.nodeName + "/join"
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(reqBody))
 	if err != nil {
-		return "", fmt.Errorf("build join request: %w", err)
+		return v1.NodeJoined{}, fmt.Errorf("build join request: %w", err)
 	}
 	req.Header.Set("Authorization", "Bearer "+joinToken)
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("join request: %w", err)
+		return v1.NodeJoined{}, fmt.Errorf("join request: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -170,14 +181,47 @@ func (c *Client) Join(ctx context.Context, joinToken string) (string, error) {
 	case resp.StatusCode == http.StatusCreated:
 		var joined v1.NodeJoined
 		if err := json.Unmarshal(body, &joined); err != nil || joined.Token == "" {
-			return "", fmt.Errorf("join: unreadable response: %v", err)
+			return v1.NodeJoined{}, fmt.Errorf("join: unreadable response: %v", err)
 		}
-		return joined.Token, nil
+		return joined, nil
 	case resp.StatusCode >= 400 && resp.StatusCode < 500:
-		return "", fmt.Errorf("%w: %s: %s", ErrJoinRefused, resp.Status, strings.TrimSpace(string(body)))
+		return v1.NodeJoined{}, fmt.Errorf("%w: %s: %s", ErrJoinRefused, resp.Status, problemDetail(body))
 	default:
-		return "", fmt.Errorf("join: unexpected status %s", resp.Status)
+		return v1.NodeJoined{}, fmt.Errorf("join: %s: %s", resp.Status, problemDetail(body))
 	}
+}
+
+// problemDetail returns the detail of an application/problem+json body, or the
+// body itself when it is not one.
+func problemDetail(body []byte) string {
+	var p struct {
+		Detail string `json:"detail"`
+	}
+	if err := json.Unmarshal(body, &p); err == nil && p.Detail != "" {
+		return p.Detail
+	}
+	return strings.TrimSpace(string(body))
+}
+
+// OwnNode returns this client's Node as cara-server sees it.
+func (c *Client) OwnNode(ctx context.Context) (*v1.Node, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.serverURL+"/api/v1/nodes/"+c.nodeName, nil)
+	if err != nil {
+		return nil, fmt.Errorf("build node request: %w", err)
+	}
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("get node: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("get node: %s", resp.Status)
+	}
+	var node v1.Node
+	if err := json.NewDecoder(resp.Body).Decode(&node); err != nil {
+		return nil, fmt.Errorf("get node: %w", err)
+	}
+	return &node, nil
 }
 
 // SetOverlayIP records the overlay IP assigned to this agent after joining the

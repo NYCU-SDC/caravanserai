@@ -68,17 +68,22 @@ sudo apt install ./cara-server_<version>_amd64.deb ./caractl_<version>_amd64.deb
 sudoedit /etc/cara/server.env          # set DATABASE_URL
 sudo systemctl enable --now cara-server
 export CARA_TOKEN="$(sudo cat /etc/cara/break-glass-token)"   # generated on install
-caractl node token create my-node      # prints a one-time join token
+caractl node token create my-node      # prints a one-time join token and the command for the Node
 ```
 
 On each Node, with Docker installed:
 
 ```bash
 sudo apt install ./cara-agent_<version>_amd64.deb
-sudoedit /etc/cara/agent.env           # set SERVER_URL, NODE_NAME, AGENT_ADVERTISE_IP
-sudo sh -c 'umask 077; cat > /etc/cara/join-token'   # paste the join token, then Ctrl-D
-sudo systemctl enable --now cara-agent
+sudo cara-agent join --server http://<cara-server address>:8080 --node my-node   # asks for the join token
 ```
+
+`cara-agent join` writes `/etc/cara/agent.env`, starts the service and returns once cara-server reports the Node Ready. cara-server also gives the Node:
+
+- a single-use overlay key, when `headscale_url`, `headscale_api_url` and `headscale_api_key` are set on cara-server. `headscale_url` must then be an address Nodes can reach
+- the object store for Managed volume backups, when `node_s3_*` is set on cara-server
+
+Settings already in `agent.env` are kept. If Headscale is down the command fails and the same join token works again later. Editing `agent.env` and putting the token in `/etc/cara/join-token` by hand still works.
 
 What the packages do to a running system:
 
@@ -290,6 +295,7 @@ The file is the one named by `--config` or `CARA_CONFIG`, and a named file that 
 | `running_grace_period` | `RUNNING_GRACE_PERIOD` | `3m` | How long a Running Project may stay on a NotReady node before its release is attempted |
 | `grace_expired_release` | `GRACE_EXPIRED_RELEASE` | `false` | Move Projects off a node that stayed NotReady past the grace period, with no proof it stopped; a partitioned node keeps its copy running until it reconnects. A Project with a Managed volume moves only once it has a committed backup, and restores from it; one with `spec.backup.disabled` or `spec.overlap: Forbid` never moves on the grace period |
 | `default_backup_interval` | `DEFAULT_BACKUP_INTERVAL` | `24h` | Backup interval a Project with a Managed volume and no `spec.backup` gets when it is created or updated |
+| `node_s3_endpoint` | `NODE_S3_ENDPOINT` | _(none)_ | Object store given to Nodes that run `cara-agent join`, with `node_s3_bucket`, `node_s3_access_key`, `node_s3_secret_key` and the optional `node_s3_region` and `node_s3_ca_file`. Every Node gets these credentials: limit them to the backup bucket |
 | `headscale_user` | `HEADSCALE_USER` | `cara-node` | Headscale user new pre-auth keys are created under |
 | `dns_records_file` | `DNS_RECORDS_FILE` | _(optional)_ | Headscale extra records file to publish Project hostnames in. See [Opening a Project by its hostname](#opening-a-project-by-its-hostname) |
 | `dns_base_domain` | `DNS_BASE_DOMAIN` | _(none)_ | Publish only hostnames below this domain. Required with `dns_records_file` |
