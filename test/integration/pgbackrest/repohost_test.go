@@ -154,7 +154,7 @@ func TestRepoHostServesEachProjectOnlyItsOwnStanzas(t *testing.T) {
 
 	version, err := host.Version(ctx)
 	require.NoError(t, err)
-	assert.Contains(t, version, "pgBackRest 2.59")
+	assert.Contains(t, version, "pgBackRest 2.60")
 }
 
 // A Project's network cannot be removed while the repo host is attached to it;
