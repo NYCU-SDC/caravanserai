@@ -18,7 +18,10 @@ import (
 // token list printed its table whatever -o said, so a script asking for JSON
 // got text it could not parse.
 func TestTokenListHonoursOutput(t *testing.T) {
-	tokens := []v1.APIToken{{ID: 1, Kind: v1.APITokenKindUser, Name: "ops-agent", CreatedBy: "user:break-glass", CreatedAt: time.Now()}}
+	tokens := []v1.APIToken{
+		{ID: 1, Kind: v1.APITokenKindUser, Name: "ops-agent", CreatedBy: "user:break-glass", CreatedAt: time.Now()},
+		{ID: 2, Kind: v1.APITokenKindCI, Name: "shop-deploy", ProjectGroup: "shop", CreatedBy: "user:ops-agent", CreatedAt: time.Now()},
+	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(tokens)
 	}))
@@ -40,5 +43,7 @@ func TestTokenListHonoursOutput(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(run("json")), &got))
 	assert.Equal(t, "ops-agent", got[0].Name)
 	assert.Contains(t, run("yaml"), "name: ops-agent")
-	assert.Contains(t, run("table"), "user:ops-agent")
+	table := run("table")
+	assert.Regexp(t, `user:ops-agent +- +user:break-glass`, table)
+	assert.Regexp(t, `ci:shop-deploy +shop +user:ops-agent`, table)
 }
