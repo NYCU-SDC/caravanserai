@@ -31,7 +31,7 @@ func TestCreatePreAuthKeyOnRealHeadscale(t *testing.T) {
 	// The version docker-compose.yaml pins.
 	hs, err := pool.RunWithOptions(&dockertest.RunOptions{
 		Repository:   "headscale/headscale",
-		Tag:          "v0.29.2",
+		Tag:          "v0.29.9",
 		Cmd:          []string{"serve"},
 		Mounts:       []string{config + ":/etc/headscale/config.yaml:ro"},
 		ExposedPorts: []string{"8080/tcp"},

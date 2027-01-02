@@ -32,7 +32,7 @@ git show "$sha:deploy/dev/headscale/config.yaml" |
 	sed -e "s#^server_url:.*#server_url: http://$VMTEST_SERVER_IP:8082#" \
 		-e "s#^  extra_records: \[\]#  extra_records_path: $RECORDS#" |
 	srv "sudo tee $HS_DIR/config.yaml >/dev/null"
-srv "sudo docker run -d --name vt-headscale --restart=always -p 8082:8080 -v $HS_DIR/config.yaml:/etc/headscale/config.yaml:ro -v ${RECORDS%/*}:${RECORDS%/*}:ro -v vt-headscale:/var/lib/headscale headscale/headscale:v0.29.2 serve >/dev/null"
+srv "sudo docker run -d --name vt-headscale --restart=always -p 8082:8080 -v $HS_DIR/config.yaml:/etc/headscale/config.yaml:ro -v ${RECORDS%/*}:${RECORDS%/*}:ro -v vt-headscale:/var/lib/headscale headscale/headscale:v0.29.9 serve >/dev/null"
 headscale_up() { hs health >/dev/null 2>&1; }
 wait_for 60 "Headscale healthy" headscale_up
 hs "users create cara-node" >/dev/null

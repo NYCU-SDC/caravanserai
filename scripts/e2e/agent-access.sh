@@ -21,6 +21,9 @@ set -Eeuo pipefail
 #   E. the agent API directly    → 401 on logs, forward and probe; /healthz 200
 #   F. caractl without a token   → 401 from cara-server
 #   G. --node host:port          → refused by caractl before anything is sent
+#   H. with E2E_OVERLAY=1, a device on the newest Tailscale release reaches the
+#      agent. The release is not pinned: cara embeds an older one, and a device
+#      updates on its own
 
 log() { printf '[agent-access-e2e] %s\n' "$*"; }
 fail() { log "FAIL: $*"; exit 1; }
@@ -37,6 +40,7 @@ suffix="${PPID}-$$"
 postgres_name="cara139-postgres-${suffix}"
 dind_name="cara139-dind-${suffix}"
 headscale_name="cara139-headscale-${suffix}"
+device_name="cara139-device-${suffix}"
 overlay="${E2E_OVERLAY:-0}"
 server_pid=""
 follow_pid=""
@@ -68,7 +72,7 @@ cleanup() {
 	if [[ "$overlay" == 1 ]]; then
 		docker logs "$headscale_name" >"$test_root/headscale.log" 2>&1 || true
 	fi
-	docker rm -f -v "$dind_name" "$postgres_name" "$headscale_name" >/dev/null 2>&1 || true
+	docker rm -f -v "$dind_name" "$postgres_name" "$headscale_name" "$device_name" >/dev/null 2>&1 || true
 
 	if [[ "${KEEP_E2E_ARTIFACTS:-0}" == "1" ]]; then
 		log "artifacts retained at $test_root"
@@ -142,7 +146,7 @@ dind_ip="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{
 
 overlay_env=()
 if [[ "$overlay" == 1 ]]; then
-	headscale_image="${HEADSCALE_IMAGE:-headscale/headscale:v0.29.2}"
+	headscale_image="${HEADSCALE_IMAGE:-headscale/headscale:v0.29.9}"
 	headscale_port="$(choose_port)"
 	headscale_url="http://$bridge_gateway:$headscale_port"
 	log "starting isolated Headscale ($headscale_name, $headscale_url)"
@@ -291,5 +295,19 @@ if out="$(ctl logs "$project/talker" --node "$dind_ip:9090" 2>&1)"; then
 fi
 [[ "$out" == *"agents accept no one else"* ]] || fail "caractl logs --node host:port: $out"
 log "G: passed"
+
+if [[ "$overlay" == 1 ]]; then
+	# Not the image's :stable tag, which lags behind what the packages install.
+	tailscale_version="$(command curl -fsS 'https://pkgs.tailscale.com/stable/?mode=json' |
+		python3 -c 'import json,sys; print(json.load(sys.stdin)["ContainersVersion"])')" || fail "cannot read the newest Tailscale version"
+	device_image="${TAILSCALE_IMAGE:-tailscale/tailscale:v$tailscale_version}"
+	log "H: a device running $device_image"
+	docker run -d --name "$device_name" --cap-add NET_ADMIN --device /dev/net/tun \
+		-e TS_USERSPACE=false -e TS_AUTHKEY="$(new_preauth_key)" -e TS_HOSTNAME=device \
+		-e TS_EXTRA_ARGS="--login-server=$headscale_url" "$device_image" >/dev/null
+	device_reaches_agent() { docker exec "$device_name" wget -T 5 -qO /dev/null "http://$node_address:9090/healthz" >/dev/null 2>&1; }
+	wait_until 60 "the device to reach node-a over the overlay" device_reaches_agent
+	log "H: passed with Tailscale $(docker exec "$device_name" tailscale version | head -1)"
+fi
 
 log "all scenarios passed"
