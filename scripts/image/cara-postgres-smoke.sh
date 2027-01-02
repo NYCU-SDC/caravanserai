@@ -116,7 +116,9 @@ wait_until() {
 	done
 }
 
-pg_ready() { docker exec "$1" pg_isready -U postgres -q >/dev/null 2>&1; }
+# Over TCP: while the container initializes, a temporary server answers on the
+# socket and then shuts down.
+pg_ready() { docker exec "$1" pg_isready -h 127.0.0.1 -U postgres -q >/dev/null 2>&1; }
 psql_in() { docker exec -u postgres "$1" psql -X -qtAc "$2"; }
 as_postgres() { local c=$1; shift; docker exec -u postgres "$c" "$@"; }
 postmaster_pid() {
@@ -354,9 +356,11 @@ run_async_case() {
 	psql_in "$name" 'CREATE TABLE churn AS SELECT generate_series(1, 10000) AS id'
 	psql_in "$name" 'SELECT pg_switch_wal()' >/dev/null
 	local orphan="" logs restarted=no deadline=$((SECONDS + 60))
+	# An orphan lives for under a second, and PostgreSQL pauses for a minute after
+	# three failed attempts: looking once a second can miss all three.
 	until orphan="$(kill_async_orphan "$name")"; do
 		(( SECONDS < deadline )) || fail "timed out waiting for an orphaned async archiver in $name"
-		sleep 1
+		sleep 0.1
 	done
 	sleep 8
 	logs="$(docker logs "$name" 2>&1)" || fail "$name: cannot read the container log"

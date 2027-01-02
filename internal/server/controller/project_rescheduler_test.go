@@ -715,3 +715,42 @@ func TestProjectReschedulerSkipsStaleRelease(t *testing.T) {
 		assert.NoError(t, err, "%v failed the reconcile", staleErr)
 	}
 }
+
+// A Running Project is released once its node has been NotReady for the whole grace period.
+func TestRunningGracePeriodBoundary(t *testing.T) {
+	tests := []struct {
+		name     string
+		elapsed  time.Duration
+		released bool
+	}{
+		{"just before the grace period ends", runningGracePeriod - 1, false},
+		{"exactly at the end of the grace period", runningGracePeriod, true},
+		{"just past the grace period", runningGracePeriod + 1, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			clk := newFakeClock()
+			ns := newFakeReschedulerNodeStore()
+			ns.nodes["node-1"] = NodeStatusSnapshot{State: v1.NodeStateNotReady}
+			ps := newFakeReschedulerProjectStore()
+			ps.projects["app-1"] = &ProjectSnapshot{
+				Name:    "app-1",
+				Phase:   v1.ProjectPhaseRunning,
+				NodeRef: "node-1",
+				Conditions: []ConditionSnapshot{
+					{Type: v1.ConditionTypeNotReadyAt, LastTransitionTime: clk.Time.Add(-tt.elapsed)},
+				},
+			}
+			ctrl := NewProjectReschedulerController(zap.NewNop(), ps, ns, nil, WithClock(clk))
+
+			res, err := ctrl.Reconcile(context.Background(), "node-1")
+			require.NoError(t, err)
+			if tt.released {
+				assert.Len(t, ps.ReleaseAssignmentCalls, 1)
+				return
+			}
+			assert.Empty(t, ps.ReleaseAssignmentCalls)
+			assert.True(t, res.Requeue, "should check again when the grace period ends")
+		})
+	}
+}

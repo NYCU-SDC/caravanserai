@@ -97,13 +97,14 @@ lint:
 		&& echo -e "==> $(BLUE)No lint issues$(NC)" \
 		|| (echo -e "==> $(RED)Lint failed$(NC)" && exit 1)
 
-# The store package also carries e2e tests that need its internals, such as a
-# hook between a read and its compare-and-swap. It runs as a separate go test
+# The store, adapter and cmd packages carry e2e tests next to their code, such as
+# a hook between a read and its compare-and-swap. They run as separate go tests
 # because -args -verbose is defined only by the test/integration suite.
 test-integration:
 	@echo -e ":: $(GREEN)Running integration tests (requires Docker)...$(NC)"
 	@go test -v -tags e2e -timeout 180s ./test/integration/... $(if $(VERBOSE),-args -verbose) \
 		&& go test -v -tags e2e -timeout 120s ./internal/store/postgres/... \
+		&& go test -v -tags e2e -timeout 120s ./internal/server/adapter/... ./cmd/... \
 		&& echo -e "==> $(BLUE)All integration tests passed$(NC)" \
 		|| (echo -e "==> $(RED)Integration tests failed$(NC)" && exit 1)
 

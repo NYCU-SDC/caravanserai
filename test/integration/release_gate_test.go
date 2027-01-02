@@ -290,3 +290,74 @@ func TestSetProjectScheduledRequiresPending(t *testing.T) {
 		}
 	})
 }
+
+// onMissing: InitializeEmpty does not let grace expiry release a Project with no backup.
+func TestInitializeEmptyDoesNotAuthorizeGraceExpiredRelease(t *testing.T) {
+	const name = "e2e-initialize-empty-release"
+	ctx := context.Background()
+	projects := adapter.NewProjectStoreAdapter(suite.store).WithGraceExpiredRelease(true)
+	created := createForCleanup(t, managedProject(name, &v1.ProjectBackupConfig{
+		Interval:  "24h",
+		OnMissing: v1.VolumeOnMissingInitializeEmpty,
+	}))
+	require.NoError(t, projects.SetProjectScheduled(ctx, name, created.ObjectMeta.UID, "node-a"))
+	require.NoError(t, suite.store.UpdateProjectStatusWithRetry(ctx, name, func(status *v1.ProjectStatus) error {
+		status.Phase = v1.ProjectPhaseRunning
+		return nil
+	}))
+
+	before := getProject(t, name)
+	require.True(t, before.Spec.HasManagedVolume())
+	require.False(t, before.Spec.BackupDisabled())
+	require.Equal(t, v1.VolumeOnMissingInitializeEmpty, before.Spec.Backup.OnMissing)
+	require.Empty(t, before.Status.Recovery.CommittedBackupID())
+	require.Nil(t, before.Status.Backup.LastCompletion())
+	assignment := v1.AssignmentIdentity{
+		ProjectUID:           before.ObjectMeta.UID,
+		NodeName:             before.Status.NodeRef,
+		AssignmentGeneration: before.Status.AssignmentGeneration,
+	}
+	require.False(t, before.Status.Recovery.WorkloadStoppedFor(assignment))
+	snapshot := snapshotOf(before)
+
+	// Initializing a missing volume is a restore policy, not evidence that
+	// the only existing copy on the lost node may be abandoned.
+	var version int64
+	for attempt := 0; attempt < 2; attempt++ {
+		released, err := projects.ReleaseAssignment(ctx, snapshot)
+		require.NoError(t, err)
+		require.False(t, released, "InitializeEmpty alone must not authorize releasing managed data")
+
+		got := getProject(t, name)
+		assert.Equal(t, before.Status.Phase, got.Status.Phase)
+		assert.Equal(t, before.Status.NodeRef, got.Status.NodeRef)
+		assert.Equal(t, before.Status.AssignmentGeneration, got.Status.AssignmentGeneration)
+		condition, ok := findCondition(got.Status.Conditions, v1.ConditionTypeTakeoverRequired)
+		require.True(t, ok)
+		assert.Equal(t, v1.ConditionTrue, condition.Status)
+		if got.Status.Recovery != nil {
+			assert.Empty(t, got.Status.Recovery.CleanupObligations)
+		}
+		if attempt > 0 {
+			assert.Equal(t, version, got.ObjectMeta.ResourceVersion, "repeated refusal must not write again")
+		}
+		version = got.ObjectMeta.ResourceVersion
+	}
+
+	// Current-assignment stop evidence still authorizes the normal release.
+	require.Equal(t, http.StatusNoContent, putEvidence(t, name, "workload-stopped",
+		evidenceBody(assignment.ProjectUID, assignment.NodeName, assignment.AssignmentGeneration)))
+	released, err := projects.ReleaseAssignment(ctx, snapshot)
+	require.NoError(t, err)
+	require.True(t, released)
+	got := getProject(t, name)
+	assert.Equal(t, v1.ProjectPhasePending, got.Status.Phase)
+	assert.Empty(t, got.Status.NodeRef)
+	assert.Equal(t, before.Status.AssignmentGeneration, got.Status.AssignmentGeneration)
+	assert.False(t, hasProjectCondition(got, v1.ConditionTypeTakeoverRequired))
+	require.NotNil(t, got.Status.Recovery)
+	require.Len(t, got.Status.Recovery.CleanupObligations, 1)
+	assert.Equal(t, assignment, got.Status.Recovery.CleanupObligations[0].Assignment)
+	assert.Equal(t, v1.ReleaseByWorkloadStopped, got.Status.Recovery.CleanupObligations[0].ReleaseAuthorization)
+	assert.True(t, got.Status.Recovery.CleanupObligations[0].ManagedDataOwed)
+}

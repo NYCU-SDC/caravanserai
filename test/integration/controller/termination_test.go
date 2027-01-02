@@ -9,10 +9,12 @@ import (
 	"time"
 
 	v1 "NYCU-SDC/caravanserai/api/v1"
+	"NYCU-SDC/caravanserai/internal/server/adapter"
 	"NYCU-SDC/caravanserai/internal/server/controller"
 	"NYCU-SDC/caravanserai/internal/store"
 	"NYCU-SDC/caravanserai/test/integration/controllerhelper"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -236,4 +238,66 @@ func TestTerminationKeepsADeletionWithUnknownHistory(t *testing.T) {
 	time.Sleep(3 * time.Second) // several resyncs
 	_, err := s.Store.GetProject(context.Background(), name)
 	require.NoError(t, err, "a Project of unknown history was finalized")
+}
+
+// A TerminationBlocked decision made for an older assignment is not written.
+func TestTerminationBlockedRejectsStaleAssignmentGeneration(t *testing.T) {
+	s := controllerhelper.NewSuite(t, shared.pool, shared.databaseURL, shared.logger)
+	s.TruncateAll(t)
+	ctx := context.Background()
+	projects := adapter.NewProjectStoreAdapter(s.Store)
+	heartbeat := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
+	blockedAt := heartbeat.Add(2 * time.Minute)
+	const name = "termination-blocked-generation"
+
+	require.NoError(t, s.Store.CreateProject(ctx, &v1.Project{
+		TypeMeta:   v1.TypeMeta{APIVersion: v1.APIVersion, Kind: "Project"},
+		ObjectMeta: v1.ObjectMeta{Name: name},
+		Spec: v1.ProjectSpec{
+			Services: []v1.ServiceDef{{Name: "web", Image: "nginx:alpine"}},
+		},
+		Status: v1.ProjectStatus{
+			Phase:                v1.ProjectPhaseTerminating,
+			NodeRef:              "node-a",
+			AssignmentGeneration: 1,
+			AssignmentHistory:    v1.AssignmentHistoryKnown,
+		},
+	}))
+	stale, err := projects.GetProjectSnapshot(ctx, name)
+	require.NoError(t, err)
+
+	// A newer assignment to the same Node must invalidate the old decision,
+	// even though the Project's UID, Node and phase still match.
+	require.NoError(t, s.Store.UpdateProjectStatusWithRetry(ctx, name, func(status *v1.ProjectStatus) error {
+		status.AssignmentGeneration++
+		return nil
+	}))
+	before, err := s.Store.GetProject(ctx, name)
+	require.NoError(t, err)
+	require.Equal(t, stale.UID, before.UID)
+	require.Equal(t, stale.NodeRef, before.Status.NodeRef)
+	require.NotEqual(t, stale.AssignmentGeneration, before.Status.AssignmentGeneration)
+
+	require.NoError(t, projects.SetTerminationBlocked(ctx, stale, blockedAt, heartbeat))
+	after, err := s.Store.GetProject(ctx, name)
+	require.NoError(t, err)
+	require.Equal(t, before.Status, after.Status,
+		"an old generation's timeout must not mark the current assignment TerminationBlocked")
+	assert.Equal(t, before.ResourceVersion, after.ResourceVersion,
+		"ignoring a stale decision must not persist a status update")
+
+	// The same outage can still be reported using the current assignment.
+	current, err := projects.GetProjectSnapshot(ctx, name)
+	require.NoError(t, err)
+	require.NoError(t, projects.SetTerminationBlocked(ctx, current, blockedAt, heartbeat))
+	marked, err := s.Store.GetProject(ctx, name)
+	require.NoError(t, err)
+	assert.Equal(t, v1.ProjectPhaseTerminating, marked.Status.Phase)
+	assert.Equal(t, before.Status.AssignmentGeneration, marked.Status.AssignmentGeneration)
+	require.Len(t, marked.Status.Conditions, 1)
+	condition := marked.Status.Conditions[0]
+	assert.Equal(t, v1.ConditionTypeTerminationBlocked, condition.Type)
+	assert.Equal(t, v1.ConditionTrue, condition.Status)
+	assert.Equal(t, "NodeNotReady", condition.Reason)
+	assert.True(t, blockedAt.Equal(condition.LastTransitionTime))
 }

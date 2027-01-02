@@ -232,3 +232,53 @@ func TestRolloutRestartChangesEveryServiceHash(t *testing.T) {
 	spec.RestartedAt = &later
 	assert.NotEqual(t, after[0], ServiceSpecHash(svc, spec), "each restart is a new hash")
 }
+
+// A container replaced by another owner after drift detection is not removed.
+func TestUpdateServicesRechecksOwnershipBeforeRemoval(t *testing.T) {
+	for _, path := range []string{"outdated", "removed"} {
+		for _, replacement := range []struct {
+			name  string
+			label string
+			value string
+		}{
+			{name: "another generation", label: labelGeneration, value: "8"},
+			{name: "another lifetime", label: labelUID, value: "uid-successor"},
+		} {
+			t.Run(path+"/"+replacement.name, func(t *testing.T) {
+				f := newStrictFixture(t)
+				f.container("db", "running")
+				service := "db"
+				if path == "outdated" {
+					f.project.Spec.Services[0].Image = "postgres:17"
+				} else {
+					service = "worker"
+					f.container(service, "running")
+				}
+
+				drift, err := f.runtime.SpecDrift(t.Context(), f.project)
+				require.NoError(t, err)
+				if path == "outdated" {
+					require.Equal(t, []string{service}, drift.Outdated)
+				} else {
+					require.Len(t, drift.Removed, 1)
+					require.Equal(t, service, drift.Removed[0].Service)
+				}
+
+				// Replace the container after drift detection, before the update.
+				// The saved drift must not authorize removing a new owner's container.
+				name := ContainerName(f.project.Name, service)
+				f.staleContainer(service, "running", replacement.label, replacement.value)
+				foreign := f.docker.containers[name]
+				foreign.ID = fakeID("replacement-" + service)
+				f.docker.containers[name] = foreign
+
+				err = f.runtime.UpdateServices(t.Context(), f.project, drift)
+
+				assert.ErrorIs(t, err, ErrContainerNotOwned)
+				assert.NotContains(t, f.docker.mutations, "ContainerStop:"+foreign.ID)
+				assert.NotContains(t, f.docker.mutations, "ContainerRemove:"+foreign.ID)
+				assert.Equal(t, foreign, f.docker.containers[name], "the replacement must survive unchanged")
+			})
+		}
+	}
+}
