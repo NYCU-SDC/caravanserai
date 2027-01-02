@@ -8,7 +8,7 @@ description: Start the full Caravanserai development environment (PostgreSQL, ca
 Four components must start in this order:
 
 1. PostgreSQL 16 — Docker container via `docker-compose.yaml`
-2. Headscale v0.29.2 — Docker container via `docker-compose.yaml`
+2. Headscale v0.29.9 — Docker container via `docker-compose.yaml`
 3. cara-server — control-plane API (depends on PostgreSQL)
 4. cara-agent — Docker reconciler (depends on cara-server)
 

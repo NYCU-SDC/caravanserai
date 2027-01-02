@@ -503,7 +503,9 @@ The pre-commit hook automatically regenerates `schemas/` when `api/v1/` or
 ### Local Headscale
 
 `make dev-up` starts a development Headscale control plane at
-`http://localhost:8082` using the pinned `headscale/headscale:v0.29.2` image.
+`http://localhost:8082` using the pinned `headscale/headscale:v0.29.9` image.
+Any Headscale you run yourself needs v0.29.8 or later: with an older one, a
+device on Tailscale 1.106 or later joins but cannot open a connection to a Node.
 Its config lives in `deploy/dev/headscale/config.yaml`, and its state is stored
 in the `headscale-data` Docker volume. Use `make dev-reset` to wipe that state.
 
