@@ -67,6 +67,13 @@ for n in node-a node-b; do
 	wait_for 120 "$n reports an overlay IP" has_overlay_ip "$n"
 	expect "S2 $n has an overlay IP" yes "$(yesno has_overlay_ip "$n")"
 done
+# A Node an earlier scenario revoked keeps its old address in cara-server, and
+# the other Node may have been given the same one: the move below would pass
+# without anything moving.
+both_ready() { [[ "$(api /api/v1/nodes/node-a | jq -r .status.state)/$(api /api/v1/nodes/node-b | jq -r .status.state)" == Ready/Ready && "$(overlay_ip node-a)" != "$(overlay_ip node-b)" ]]; }
+wait_for 60 "both Nodes Ready at different addresses" both_ready
+expect "S2 both Nodes are Ready at different addresses" yes "$(yesno both_ready)"
+both_ready || return 0
 
 log "--- S3: the gateway joins WireGuard and the overlay"
 srv "sudo sh -c 'apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq wireguard-tools nginx bind9-dnsutils' >/dev/null 2>&1; curl -fsSL https://tailscale.com/install.sh | sudo sh >/dev/null 2>&1; command -v wg-quick nginx tailscale"
@@ -173,6 +180,7 @@ spec:
 YAML
 ctl "apply -f /tmp/$P.yaml" >/dev/null
 wait_for 180 "$P Running on node-a" phase_on node-a
+expect "S5 the Project runs on node-a" yes "$(yesno phase_on node-a)"
 t0=$SECONDS
 observe "S5 what the gateway resolves the name to" "$(srv "dig +short @100.100.100.100 $HOST")"
 wait_for 90 "the device opens http://$HOST/" opens_on node-a && observe "S5 seconds from Running to the page opening" "$((SECONDS - t0))"
@@ -190,6 +198,7 @@ wait_for 90 "the device opens http://$HOST/ from node-b" opens_on node-b && {
 	observe "S6 seconds from Running on node-b to the page opening" "$((SECONDS - t1))"
 	observe "S6 seconds from node-a stopping to the page opening" "$((SECONDS - t0))"
 }
+expect "S6 the Project runs on node-b" yes "$(yesno phase_on node-b)"
 expect "S6 the same name opens" hello-from-cara "$(page "$HOST")"
 expect "S6 it came from node-b" "$(overlay_ip node-b):80" "$(served_by)"
 
