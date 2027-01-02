@@ -26,6 +26,7 @@ import (
 	"time"
 
 	v1 "NYCU-SDC/caravanserai/api/v1"
+	"NYCU-SDC/caravanserai/internal/headscale"
 	"NYCU-SDC/caravanserai/internal/server/auth"
 	"NYCU-SDC/caravanserai/internal/server/handler"
 	"NYCU-SDC/caravanserai/internal/store"
@@ -52,6 +53,27 @@ type Handler struct {
 	store         tokenStore
 	tracer        trace.Tracer
 	problemWriter *problem.HttpWriter
+	settings      NodeSettings
+}
+
+// NodeSettings is what cara-server hands a Node that joins with
+// "cara-agent join". The zero value hands out nothing but the Node token.
+type NodeSettings struct {
+	// HeadscaleURL is where Nodes reach Headscale, and IssuePreAuthKey makes
+	// the key a Node joins the overlay with. Both or neither are set.
+	HeadscaleURL    string
+	IssuePreAuthKey func(ctx context.Context, node string, ttl time.Duration) (headscale.PreAuthKey, error)
+	// ObjectStore is where Nodes keep backups; nil when cara-server has none.
+	ObjectStore *v1.NodeObjectStore
+}
+
+// joinPreAuthKeyTTL is how long a joining Node has to get onto the overlay.
+const joinPreAuthKeyTTL = 10 * time.Minute
+
+// WithNodeSettings sets what a Node that joins with "cara-agent join" is given.
+func (h *Handler) WithNodeSettings(s NodeSettings) *Handler {
+	h.settings = s
+	return h
 }
 
 // NewHandler creates a token Handler.
@@ -267,6 +289,36 @@ func (h *Handler) joinNode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var req v1.NodeJoinRequest
+	if r.ContentLength != 0 {
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			h.problemWriter.WriteError(ctx, w,
+				handlerutil.NewValidationError("body", nil, "invalid request body: "+err.Error()), logger)
+			return
+		}
+	}
+
+	// The overlay key comes before the join token is used, so a Headscale that
+	// is down leaves the join token working. The check comes before both, so
+	// only a valid join token makes cara-server call Headscale.
+	joined := v1.NodeJoined{}
+	if req.WithSettings {
+		if err := h.store.CheckNodeJoinToken(ctx, auth.HashToken(joinToken), name, time.Now()); err != nil {
+			h.refuseJoin(ctx, w, name, err, logger)
+			return
+		}
+		joined.ObjectStore = h.settings.ObjectStore
+		if h.settings.IssuePreAuthKey != nil {
+			key, err := h.settings.IssuePreAuthKey(ctx, name, joinPreAuthKeyTTL)
+			if err != nil {
+				logger.Error("No overlay key for a joining Node; its join token is still unused", zap.String("node", name), zap.Error(err))
+				h.problemWriter.WriteError(ctx, w, handler.ErrOverlayUnavailable, logger)
+				return
+			}
+			joined.Overlay = &v1.NodeOverlay{HeadscaleURL: h.settings.HeadscaleURL, PreauthKey: key.Key}
+		}
+	}
+
 	nodeToken, err := auth.NewToken()
 	if err != nil {
 		logger.Error("Failed to generate a Node token", zap.Error(err))
@@ -274,23 +326,29 @@ func (h *Handler) joinNode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	issued, err := h.store.RedeemNodeJoinToken(ctx, auth.HashToken(joinToken), name, auth.HashToken(nodeToken), time.Now())
+	if err != nil {
+		h.refuseJoin(ctx, w, name, err, logger)
+		return
+	}
+	logger.Info("Node joined", zap.String("node", name), zap.Int64("tokenID", issued.ID), zap.String("by", issued.CreatedBy),
+		zap.Bool("overlay", joined.Overlay != nil), zap.Bool("objectStore", joined.ObjectStore != nil))
+	joined.APIToken, joined.Token = issued, nodeToken
+	handlerutil.WriteJSONResponse(w, http.StatusCreated, joined)
+}
+
+// refuseJoin answers a join whose token the store refused or could not check.
+func (h *Handler) refuseJoin(ctx context.Context, w http.ResponseWriter, name string, err error, logger *zap.Logger) {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		logger.Warn("Refused a Node join with an invalid join token", zap.String("node", name))
 		w.Header().Set("WWW-Authenticate", `Bearer realm="cara"`)
-		h.problemWriter.WriteError(ctx, w, handler.ErrInvalidJoinToken, logger)
-		return
+		err = handler.ErrInvalidJoinToken
 	case errors.Is(err, store.ErrWrongNode):
 		logger.Warn("Refused a Node join for another Node's join token", zap.String("node", name), zap.Error(err))
-		h.problemWriter.WriteError(ctx, w, err, logger)
-		return
-	case err != nil:
-		logger.Error("RedeemNodeJoinToken failed", zap.Error(err))
-		h.problemWriter.WriteError(ctx, w, err, logger)
-		return
+	default:
+		logger.Error("Checking or redeeming a join token failed", zap.Error(err))
 	}
-	logger.Info("Node joined", zap.String("node", name), zap.Int64("tokenID", issued.ID), zap.String("by", issued.CreatedBy))
-	handlerutil.WriteJSONResponse(w, http.StatusCreated, v1.NodeJoined{APIToken: issued, Token: nodeToken})
+	h.problemWriter.WriteError(ctx, w, err, logger)
 }
 
 func (h *Handler) revokeNodeTokens(w http.ResponseWriter, r *http.Request) {

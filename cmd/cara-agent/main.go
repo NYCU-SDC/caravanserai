@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -42,6 +43,17 @@ var (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "join" {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		if err := runJoin(ctx, os.Args[2:], os.Stdin, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "cara-agent join:", err)
+			stop()
+			os.Exit(1)
+		}
+		return
+	}
+
 	if v := os.Getenv("APP_NAME"); v != "" {
 		AppName = v
 	}

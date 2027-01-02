@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"time"
@@ -32,13 +33,12 @@ func newNodeTokenCreateCmd() *cobra.Command {
 		Long: `create issues a join token bound to one Node name and prints it. It is shown
 only this once.
 
-Put it in the file the agent's JOIN_TOKEN_FILE names and start the agent. On
-its first start the agent trades it for a Node token, keeps that under its data
-root, and needs the join token no more. A join token works once, only for the
-Node it names, and not after --ttl.
+On the Node, with the cara-agent package installed, run the printed
+"cara-agent join" command and paste the token. A join token works once, only for
+the Node it names, and not after --ttl.
 
 To enrol a Node again, for example after "caractl node revoke", issue a new join
-token, replace the file's contents and restart the agent.`,
+token and run the command again.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cmd.SilenceUsage = true
@@ -50,11 +50,23 @@ token, replace the file's contents and restart the agent.`,
 			fmt.Fprintln(cmd.OutOrStdout(), created.Token)
 			fmt.Fprintf(cmd.ErrOrStderr(), "join token %d for node %s issued, valid until %s; it will not be shown again\n",
 				created.ID, created.NodeName, created.ExpiresAt.Local().Format("2006-01-02 15:04"))
+			fmt.Fprintf(cmd.ErrOrStderr(), "on that machine, run this and paste the token:\n  sudo cara-agent join --server %s --node %s\n",
+				nodeServerURL(serverURL), created.NodeName)
 			return nil
 		},
 	}
 	cmd.Flags().DurationVar(&ttl, "ttl", time.Hour, "how long the join token works (at most 168h)")
 	return cmd
+}
+
+// nodeServerURL is what a Node should use for serverURL, caractl's own address
+// of cara-server. A loopback one means nothing on another machine.
+func nodeServerURL(serverURL string) string {
+	u, err := url.Parse(serverURL)
+	if err != nil || u.Hostname() == "localhost" || net.ParseIP(u.Hostname()).IsLoopback() {
+		return "http://<cara-server address>:8080"
+	}
+	return serverURL
 }
 
 func newNodeRevokeCmd() *cobra.Command {

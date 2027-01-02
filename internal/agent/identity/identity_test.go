@@ -126,7 +126,7 @@ func TestRefusedNewJoinTokenKeepsTheHeldToken(t *testing.T) {
 	assert.Equal(t, "cara_node1", token)
 }
 
-// The crash keep() is ordered for: the token was written, its join hash was
+// The crash Keep is ordered for: the token was written, its join hash was
 // not. The join token is now used, so joining again is refused, and the kept
 // token is used.
 func TestCrashBeforeTheJoinHashKeepsTheToken(t *testing.T) {

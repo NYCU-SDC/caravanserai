@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	v1 "NYCU-SDC/caravanserai/api/v1"
 	"NYCU-SDC/caravanserai/internal/agentauth"
 	"NYCU-SDC/caravanserai/internal/appinit"
 	"NYCU-SDC/caravanserai/internal/config"
@@ -211,7 +213,6 @@ func main() {
 		projecthandler.WithDefaultBackupInterval(cfg.DefaultBackupInterval)))
 	apiSrv.Register(secrethandler.NewHandler(logger, pgStore, problemWriter))
 	apiSrv.Register(projectgrouphandler.NewHandler(logger, pgStore, problemWriter))
-	apiSrv.Register(tokenhandler.NewHandler(logger, pgStore, problemWriter))
 	apiSrv.Register(agentproxy.NewHandler(logger, pgStore, agentDialer, agentSigner, problemWriter))
 
 	// Every route but the health probe needs a token (ADR-0031).
@@ -237,7 +238,20 @@ func main() {
 	if headscaleUser == "" {
 		headscaleUser = "cara-node"
 	}
-	apiSrv.Register(overlayhandler.NewHandler(logger, hsClient, pgStore, pgStore, headscaleUser, problemWriter))
+	overlayHandler := overlayhandler.NewHandler(logger, hsClient, pgStore, pgStore, headscaleUser, problemWriter)
+	apiSrv.Register(overlayHandler)
+
+	nodeSettings := tokenhandler.NodeSettings{}
+	if nodeSettings.ObjectStore, err = nodeObjectStore(cfg); err != nil {
+		logger.Fatal("Cannot read the object store settings for Nodes", zap.Error(err))
+	}
+	if hsClient != nil && cfg.HeadscaleURL != "" {
+		nodeSettings.HeadscaleURL = cfg.HeadscaleURL
+		nodeSettings.IssuePreAuthKey = overlayHandler.IssuePreAuthKey
+	}
+	logger.Info("Settings given to Nodes that join with \"cara-agent join\"",
+		zap.Bool("overlay", nodeSettings.IssuePreAuthKey != nil), zap.Bool("object_store", nodeSettings.ObjectStore != nil))
+	apiSrv.Register(tokenhandler.NewHandler(logger, pgStore, problemWriter).WithNodeSettings(nodeSettings))
 
 	// ============================================
 	// Controller Manager
@@ -321,6 +335,29 @@ func main() {
 	}
 
 	logger.Info("cara-server stopped")
+}
+
+// nodeObjectStore is the object store a joining Node is given, or nil when
+// NODE_S3_ENDPOINT is not set.
+func nodeObjectStore(cfg config.Config) (*v1.NodeObjectStore, error) {
+	if cfg.NodeS3Endpoint == "" {
+		return nil, nil
+	}
+	if cfg.NodeS3Bucket == "" || cfg.NodeS3AccessKey == "" || cfg.NodeS3SecretKey == "" {
+		return nil, errors.New("NODE_S3_ENDPOINT needs NODE_S3_BUCKET, NODE_S3_ACCESS_KEY and NODE_S3_SECRET_KEY as well")
+	}
+	out := &v1.NodeObjectStore{
+		Endpoint: cfg.NodeS3Endpoint, Bucket: cfg.NodeS3Bucket, Region: cfg.NodeS3Region,
+		AccessKey: cfg.NodeS3AccessKey, SecretKey: cfg.NodeS3SecretKey,
+	}
+	if cfg.NodeS3CAFile != "" {
+		ca, err := os.ReadFile(cfg.NodeS3CAFile)
+		if err != nil {
+			return nil, fmt.Errorf("NODE_S3_CA_FILE: %w", err)
+		}
+		out.CACert = string(ca)
+	}
+	return out, nil
 }
 
 // readBreakGlassToken returns the token in path, or "" when path is empty. A

@@ -34,6 +34,10 @@ var ErrForbidden = authz.ErrForbidden
 // one that is unknown, used, revoked or expired.
 var ErrInvalidJoinToken = errors.New("a valid, unused join token is required")
 
+// ErrOverlayUnavailable is returned when a joining Node needs an overlay key and
+// Headscale did not issue one. The join token is still unused.
+var ErrOverlayUnavailable = errors.New("Headscale did not issue an overlay key; the join token is still valid, try again once Headscale is back")
+
 // RequireAdmin returns nil when the request's caller is an admin, and the error
 // to write otherwise.
 func RequireAdmin(ctx context.Context) error {
@@ -63,6 +67,7 @@ func RequireAdmin(ctx context.Context) error {
 //   - ErrForbidden               → 403 Forbidden
 //   - store.ErrWrongNode         → 403 Forbidden
 //   - ErrInvalidJoinToken        → 401 Unauthorized
+//   - ErrOverlayUnavailable      → 503 Service Unavailable
 //
 // Unrecognised errors return an empty Problem{}, which lets summer's built-in
 // fallback logic handle them (typically producing a 500 Internal Server Error).
@@ -77,6 +82,14 @@ func NewProblemMapping() func(error) problem.Problem {
 			return problem.NewNotFoundProblem(err.Error())
 
 		case errors.Is(err, ErrServiceNotConfigured):
+			return problem.Problem{
+				Title:  "Service Unavailable",
+				Status: 503,
+				Type:   "https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/503",
+				Detail: err.Error(),
+			}
+
+		case errors.Is(err, ErrOverlayUnavailable):
 			return problem.Problem{
 				Title:  "Service Unavailable",
 				Status: 503,

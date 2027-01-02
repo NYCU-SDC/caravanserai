@@ -50,6 +50,17 @@ type Config struct {
 	// Defaults to "cara-node".
 	HeadscaleUser string `yaml:"headscale_user" envconfig:"HEADSCALE_USER"`
 
+	// The object store given to a Node that joins with "cara-agent join", so its
+	// Managed volume backups need no settings there. Empty NodeS3Endpoint gives
+	// none. Nodes get these credentials, so they must reach only the backup
+	// bucket, never the one holding the leader lease.
+	NodeS3Endpoint  string `yaml:"node_s3_endpoint"   envconfig:"NODE_S3_ENDPOINT"`
+	NodeS3Bucket    string `yaml:"node_s3_bucket"     envconfig:"NODE_S3_BUCKET"`
+	NodeS3Region    string `yaml:"node_s3_region"     envconfig:"NODE_S3_REGION"`
+	NodeS3AccessKey string `yaml:"node_s3_access_key" envconfig:"NODE_S3_ACCESS_KEY"`
+	NodeS3SecretKey string `yaml:"node_s3_secret_key" envconfig:"NODE_S3_SECRET_KEY"`
+	NodeS3CAFile    string `yaml:"node_s3_ca_file"    envconfig:"NODE_S3_CA_FILE"`
+
 	// DNSRecordsFile is the Headscale extra records file cara-server writes
 	// (CARA-128). Setting it publishes each Project's ingress hostname to the
 	// devices on the overlay; empty publishes nothing. Headscale must read the
@@ -206,6 +217,13 @@ func FromEnv(cfg *Config, logger *LogBuffer) (*Config, error) {
 		GraceExpiredRelease: os.Getenv("GRACE_EXPIRED_RELEASE") == "true",
 
 		PostgresDifferentialImage: os.Getenv("POSTGRES_DIFFERENTIAL_IMAGE"),
+
+		NodeS3Endpoint:  os.Getenv("NODE_S3_ENDPOINT"),
+		NodeS3Bucket:    os.Getenv("NODE_S3_BUCKET"),
+		NodeS3Region:    os.Getenv("NODE_S3_REGION"),
+		NodeS3AccessKey: os.Getenv("NODE_S3_ACCESS_KEY"),
+		NodeS3SecretKey: os.Getenv("NODE_S3_SECRET_KEY"),
+		NodeS3CAFile:    os.Getenv("NODE_S3_CA_FILE"),
 
 		LeaseS3Endpoint:  os.Getenv("LEASE_S3_ENDPOINT"),
 		LeaseS3Bucket:    os.Getenv("LEASE_S3_BUCKET"),
