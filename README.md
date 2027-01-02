@@ -555,7 +555,7 @@ once):
 docker compose exec headscale headscale apikeys create --expiration 720h
 
 ./bin/cara-server \
-  --headscale-api-url http://localhost:8081 \
+  --headscale-api-url http://localhost:8082 \
   --headscale-api-key <api-key>
 ```
 
@@ -563,6 +563,7 @@ Then:
 
 ```bash
 # Issue a pre-auth key for a node to join (the key prints to stdout, once).
+# The Headscale user it belongs to (headscale_user) is created if missing.
 ./bin/caractl overlay create-preauth-key --node agent-a --ttl 24h
 
 # List overlay nodes Headscale knows about.

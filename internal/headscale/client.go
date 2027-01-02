@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -35,7 +36,8 @@ type Client interface {
 
 // CreatePreAuthKeyRequest describes a pre-auth key to issue.
 type CreatePreAuthKeyRequest struct {
-	// User is the Headscale user the key is created under.
+	// User is the name of the Headscale user the key is created under. It is
+	// created when Headscale does not have it.
 	User string
 	// Reusable false means the key is single-use (one node join).
 	Reusable bool
@@ -86,6 +88,25 @@ type wirePreAuthKey struct {
 	Expiration time.Time `json:"expiration"`
 }
 
+type wireUser struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+type listUsersResponse struct {
+	Users []wireUser `json:"users"`
+}
+
+type createUserRequestBody struct {
+	Name string `json:"name"`
+}
+
+type createUserResponse struct {
+	User wireUser `json:"user"`
+}
+
+// createPreAuthKeyRequestBody takes the user's numeric ID; Headscale answers
+// 400 to a name.
 type createPreAuthKeyRequestBody struct {
 	User       string `json:"user"`
 	Reusable   bool   `json:"reusable"`
@@ -111,8 +132,12 @@ type listNodesResponse struct {
 
 // CreatePreAuthKey implements Client.
 func (c *HTTPClient) CreatePreAuthKey(ctx context.Context, req CreatePreAuthKeyRequest) (PreAuthKey, error) {
+	userID, err := c.ensureUser(ctx, req.User)
+	if err != nil {
+		return PreAuthKey{}, err
+	}
 	body := createPreAuthKeyRequestBody{
-		User:      req.User,
+		User:      userID,
 		Reusable:  req.Reusable,
 		Ephemeral: req.Ephemeral,
 	}
@@ -125,6 +150,25 @@ func (c *HTTPClient) CreatePreAuthKey(ctx context.Context, req CreatePreAuthKeyR
 		return PreAuthKey{}, err
 	}
 	return PreAuthKey{Key: out.PreAuthKey.Key, Expiration: out.PreAuthKey.Expiration}, nil
+}
+
+// ensureUser returns the ID of the named Headscale user, creating the user when
+// there is none.
+func (c *HTTPClient) ensureUser(ctx context.Context, name string) (string, error) {
+	var found listUsersResponse
+	if err := c.do(ctx, http.MethodGet, "/api/v1/user?name="+url.QueryEscape(name), nil, &found); err != nil {
+		return "", err
+	}
+	for _, u := range found.Users {
+		if u.Name == name {
+			return u.ID, nil
+		}
+	}
+	var created createUserResponse
+	if err := c.do(ctx, http.MethodPost, "/api/v1/user", createUserRequestBody{Name: name}, &created); err != nil {
+		return "", err
+	}
+	return created.User.ID, nil
 }
 
 // ListNodes implements Client.

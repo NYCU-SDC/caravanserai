@@ -2,6 +2,7 @@ package headscale
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -14,11 +15,17 @@ import (
 
 func TestCreatePreAuthKey(t *testing.T) {
 	var gotAuth, gotPath, gotMethod string
+	var gotBody createPreAuthKeyRequestBody
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/api/v1/user" {
+			_, _ = w.Write([]byte(`{"users":[{"id":"7","name":"cara-node"}]}`))
+			return
+		}
 		gotAuth = r.Header.Get("Authorization")
 		gotPath = r.URL.Path
 		gotMethod = r.Method
-		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewDecoder(r.Body).Decode(&gotBody)
 		_, _ = w.Write([]byte(`{"preAuthKey":{"key":"secret-key-123","expiration":"2026-08-20T00:00:00Z"}}`))
 	}))
 	defer srv.Close()
@@ -34,6 +41,7 @@ func TestCreatePreAuthKey(t *testing.T) {
 	assert.Equal(t, "Bearer api-token", gotAuth)
 	assert.Equal(t, http.MethodPost, gotMethod)
 	assert.Equal(t, "/api/v1/preauthkey", gotPath)
+	assert.Equal(t, "7", gotBody.User, "Headscale takes the user's ID, not its name")
 }
 
 func TestListNodes(t *testing.T) {
