@@ -317,6 +317,8 @@ start_agent node-a "$data_root_a" "$dind_a_host" "$test_root/agent-a.log" "$test
 agent_a_pid=$!
 wait_until 60 "node-a readiness" node_is node-a Ready
 
+# Every Project here is Small: all four land on node-a, and at the default size
+# they need more than a machine with 4 CPUs, such as the CI runner, can offer.
 for project in "$clean_project" "$stale_project"; do
 	log "creating $project on node-a"
 	create_project '{
@@ -324,6 +326,7 @@ for project in "$clean_project" "$stale_project"; do
 		"kind":"Project",
 		"metadata":{"name":"'"$project"'","namespace":"default"},
 		"spec":{
+			"size":"Small",
 			"services":[{
 				"name":"web","image":"nginx:alpine",
 				"volumeMounts":[{"name":"content","mountPath":"/usr/share/nginx/html"}]
@@ -344,6 +347,7 @@ create_project '{
 	"kind":"Project",
 	"metadata":{"name":"'"$unbacked_project"'","namespace":"default"},
 	"spec":{
+		"size":"Small",
 		"services":[{
 			"name":"web","image":"nginx:alpine",
 			"volumeMounts":[{"name":"content","mountPath":"/usr/share/nginx/html"}]
@@ -359,7 +363,7 @@ stateless_project=failover-stateless
 create_project '{
 	"apiVersion":"caravanserai/v1","kind":"Project",
 	"metadata":{"name":"'"$stateless_project"'","namespace":"default"},
-	"spec":{"services":[{"name":"web","image":"nginx:alpine"}]}
+	"spec":{"size":"Small","services":[{"name":"web","image":"nginx:alpine"}]}
 }'
 wait_until 120 "$stateless_project Running on node-a" phase_is "$stateless_project" Running
 assigned_to "$stateless_project" node-a || fail "$stateless_project was not placed on node-a"

@@ -46,6 +46,11 @@ func TestCheckCIManifest(t *testing.T) {
 		p.Spec.GroupRef = group
 		return p
 	}
+	plainEnv := in("shop")
+	plainEnv.Spec.Services = []v1.ServiceDef{{Name: "web", Env: []v1.EnvVar{
+		{Name: "MODE", Value: "prod"},
+		{Name: "EMPTY", ValueFrom: &v1.EnvVarSource{}},
+	}}}
 	cases := []struct {
 		name    string
 		caller  *auth.Principal
@@ -57,6 +62,7 @@ func TestCheckCIManifest(t *testing.T) {
 		{"no Group", ci, in(""), true},
 		{"a token with no Group matches nothing", &auth.Principal{Kind: v1.APITokenKindCI, Name: "x"}, in(""), true},
 		{"a Secret reference", ci, in("shop", "db-password"), true},
+		{"env values that come from no Secret", ci, plainEnv, false},
 		{"an admin uses Secrets anywhere", admin, in("", "db-password"), false},
 	}
 	for _, tc := range cases {

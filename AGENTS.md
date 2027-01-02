@@ -38,6 +38,16 @@ go test -v ./internal/store/postgres/...
 
 Integration tests use `//go:build e2e` and require `-tags e2e` to compile.
 
+The drills in `scripts/e2e` run the real binaries against a real Docker daemon
+and break things on purpose; each takes 2 to 10 minutes and needs only Docker.
+The Drills workflow runs all of them when a pull request changes Go code, and
+every night. A new drill needs a line in `.github/workflows/drills.yml`.
+
+`scripts/ci/mutation-check.sh` breaks each condition you changed since
+`origin/main` and reports the ones the unit tests do not notice. CI shows them as
+warnings on the pull request. Add a test for each, or say in the PR why the
+broken version behaves the same.
+
 `internal/architecture_test.go` runs with the unit tests. It fails when a package
 imports one it must not, or when code writes a Project's phase without calling
 `v1.PhaseTransitionAllowed` first. Fix the code, not the rule; changing a rule is

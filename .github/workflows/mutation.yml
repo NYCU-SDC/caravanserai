@@ -1,0 +1,39 @@
+name: Mutation check
+
+# Breaks each condition and calculation a pull request changes, one at a time,
+# and runs the unit tests. A change the tests do not notice shows up as a
+# warning on its line. It informs the reviewer and never fails: some broken
+# versions behave the same, and integration tests may catch others.
+on:
+  pull_request:
+    paths:
+      - "**.go"
+      - .github/workflows/mutation.yml
+      - scripts/ci/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mutation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changed-lines:
+    name: Changed lines
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          # The pull request's merge commit and its first parent, the base.
+          fetch-depth: 2
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Mutate the changed lines
+        run: scripts/ci/mutation-check.sh HEAD^1
